@@ -1,9 +1,9 @@
 // Builds plugin.json's language-server resolvers. Each runs
-//   sh -c <src/launch.sh> tabhan-medusa <BOOT> <mode> <part> <part> ...
+//   sh -c <src/launch.sh> tabhan-typescript <BOOT> <mode> <part> <part> ...
 // where launch.sh finds node and runs node -e <BOOT> <mode> <part>...; the mode is the last word of the server's id
 // (typescript). The parts are the resolver cut into pieces, which BOOT joins and runs: Linux allows one argument 128
 // KiB, and the resolver grows with the server it carries. The resolver is the bundled src/server/*.js (brotli +
-// base64, as SERVER) and src/medusa.js.
+// base64, as SERVER) and src/resolver.js.
 // A local folder (also on Windows, which has no sh) takes localResolve instead: `node src/local/<mode>.cjs` (Mayoi
 // appends the script's absolute path). Each of these small files sets the mode and loads the resolver,
 // src/local/resolver.cjs, which is the same script as above, run as a module.
@@ -26,12 +26,12 @@ export function bundle() {
     + "  const m = (__cache[k] = { exports: {} });\n  __mods[k](m, m.exports, __req);\n  return m.exports;\n}\n__req(\"./main\");\n";
 }
 
-export function resolver(name = "tabhan-medusa") {
+export function resolver(name = "tabhan-typescript") {
   const server = bundle();
   const packed = brotliCompressSync(Buffer.from(server), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).toString("base64");
   const hash = createHash("sha256").update(server).digest("hex").slice(0, 12);
   return "const PLUGIN_NAME = " + JSON.stringify(name) + ";\nconst SERVER_HASH = \"" + hash + "\";\nconst SERVER = \""
-    + packed + "\";\n" + read("src/medusa.js");
+    + packed + "\";\n" + read("src/resolver.js");
 }
 
 // Runs the script its arguments spell, with the mode as the only argument left.

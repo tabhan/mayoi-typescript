@@ -33,8 +33,8 @@ async function start(mode) {
   const root = fixtureCopy();
   const script = join(tempDir("fake-ts-"), "fake.cjs");
   writeFileSync(script, FAKE(mode));
-  const launch = runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls" });
-  launch.env.TABHAN_MEDUSA_UPSTREAM = JSON.stringify({ command: process.execPath, args: [script], env: {} });
+  const launch = runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls" });
+  launch.env.TABHAN_TS_UPSTREAM = JSON.stringify({ command: process.execPath, args: [script], env: {} });
   const c = new Client(launch, root);
   await c.initialize();
   c.open(SUB, "typescript");

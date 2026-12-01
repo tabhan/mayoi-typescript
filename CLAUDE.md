@@ -1,6 +1,6 @@
-# mayoi-medusa
+# mayoi-typescript
 
-Mayoi plugin `tabhan-medusa` for Medusa v2 projects written in TypeScript. A standalone repo (not a fork of
+Mayoi plugin `tabhan-typescript` for Medusa v2 projects written in TypeScript. A standalone repo (not a fork of
 tabhan-php, tabhan-symfony or tabhan-oro: there is no PHP and no Intelephense here); it copies only the
 infrastructure it needs from them: launcher, programs and install prompt, proxy in front of
 typescript-language-server, Rebuild Index trigger, pick helpers, node runner, build script and test client.
@@ -12,13 +12,13 @@ Fixtures are synthetic; `test/manifest.test.mjs` fails when a name listed in the
 
 ## Scope (first release, decided 2026-12-01; phase 2 added the same day)
 
-One language server, `tabhan-medusa.typescript`, for `typescript`, `javascript` and `react`: a proxy that forwards
+One language server, `tabhan-typescript.typescript`, for `typescript`, `javascript` and `react`: a proxy that forwards
 everything to typescript-language-server and answers definition, hover and references itself when the cursor is on a
 Medusa name (merging with the upstream's answer for hover and references; definitions of ours stand alone).
 
 Done: events (constants, strings, emitters, subscribers, framework builders), workflow hooks, workflow and step ids,
 API routes (file convention, URL strings, middleware matchers, route-file hover), container keys, admin widget
-zones, the **Go to Medusa Definition** search box (types, then items), **Rebuild Index**, **Install Missing Language
+zones, the **Go to Project Definition** search box (types, then items), **Rebuild Index**, **Install Missing Language
 Servers**.
 
 Phase 2 (on `develop`): Payload collections and globals, Puck components and blocks, playwright-bdd steps with
@@ -77,7 +77,7 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   (`setDiagnosticList(owner, path, ...)`, the source label is that of the first item), so the proxy keeps the
   upstream's last `publishDiagnostics` per uri and publishes the merged list whenever either changes; messages start
   with `Medusa: `. Open project files only, 300 ms after the index changed. Setting `diagnostics` is handed to the
-  server as `TABHAN_MEDUSA_DIAGNOSTICS=0` by the resolver. Guards against noise are listed in README Warnings; the
+  server as `TABHAN_TS_DIAGNOSTICS=0` by the resolver. Guards against noise are listed in README Warnings; the
   event check skips framework-shaped names and, in a framework namespace, warns only on a near miss (edit distance 2).
 - **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
   workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
@@ -87,8 +87,8 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
 
 ## Conventions
 
-- Naming: repo `mayoi-medusa`, plugin `tabhan-medusa`; every contribution id starts with `tabhan-medusa.`.
-- Per-project data goes in `<root>/.mayoi/tabhan-medusa/` (setting `storagePath`), added once to the Git exclude file
+- Naming: repo `mayoi-typescript`, plugin `tabhan-typescript`; every contribution id starts with `tabhan-typescript.`.
+- Per-project data goes in `<root>/.mayoi/tabhan-typescript/` (setting `storagePath`), added once to the Git exclude file
   (`git rev-parse --git-path info/exclude`; worktree-safe). Never under `.mayoi/plugins/`.
 - Branches: `main` holds releases only; day-to-day commits go to `develop`, which carries the next version with
   `-dev` (`0.1.0-dev`). Release: fast-forward `develop` into `main`, drop `-dev` in `plugin.json`, tag `vX.Y.Z`, push
@@ -106,8 +106,8 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   commands never loop over large lists (the servers write `items.json` as ready pick items; `pickLarge`).
 - Mayoi picks the FIRST enabled plugin whose server lists a language (`cmd/mayoi/lsp.go` `serverContrib`; the plugins
   come bundled first, then by name). The built-in `typescript-language-server` plugin claims the same three
-  languages but is `"enabled": false` by default, so tabhan-medusa wins unless the user turned it on (README says to
-  turn it off). tabhan-symfony and tabhan-oro claim `javascript`; `tabhan-medusa` sorts before them, so do not
+  languages but is `"enabled": false` by default, so tabhan-typescript wins unless the user turned it on (README says to
+  turn it off). tabhan-symfony and tabhan-oro claim `javascript`; `tabhan-typescript` sorts before them, so do not
   install them together.
 - Commits: one imperative subject of 72 characters or fewer, detail in a short body; end with the
   `Co-Authored-By` line the session's instructions give.

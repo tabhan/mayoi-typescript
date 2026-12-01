@@ -35,7 +35,7 @@ function inMedusaPackage(index, file) {
 
 const warn = (x, message, code) => ({
   range: { start: { line: x.line, character: x.character }, end: { line: x.line, character: x.character + Math.max(1, x.length || 1) } },
-  severity: 2, source: "tabhan-medusa", code, message: "Medusa: " + message,
+  severity: 2, source: "tabhan-typescript", code, message: "Medusa: " + message,
 });
 
 // The warnings of one file, as LSP diagnostics.
@@ -54,10 +54,10 @@ function diagnosticsFor(R, index, file) {
       if (corePrefixes(R).has(n.split(".")[0])) {
         // The framework emits its events inside module services, out of sight: only a near miss of a known name is a typo.
         const near = [...R.events.values()].find((k) => k.decls.length && k.name !== n && distance(k.name, n, 2) <= 2);
-        if (near) out.push(warn(x, "\"" + n + "\" is not a known event; did you mean \"" + near.name + "\"?", "tabhan-medusa.event"));
+        if (near) out.push(warn(x, "\"" + n + "\" is not a known event; did you mean \"" + near.name + "\"?", "tabhan-typescript.event"));
         continue;
       }
-      out.push(warn(x, "no event constant or emitter declares \"" + n + "\"", "tabhan-medusa.event"));
+      out.push(warn(x, "no event constant or emitter declares \"" + n + "\"", "tabhan-typescript.event"));
     }
   }
   // Widget zones that are not in the admin's list.
@@ -66,7 +66,7 @@ function diagnosticsFor(R, index, file) {
       if (z.lit === undefined || !ZONE.test(z.lit)) continue;
       const zone = R.zones.get(z.lit);
       if (zone && zone.decl) continue;
-      out.push(warn(z, "\"" + z.lit + "\" is not a widget zone of this Medusa version", "tabhan-medusa.zone"));
+      out.push(warn(z, "\"" + z.lit + "\" is not a widget zone of this Medusa version", "tabhan-typescript.zone"));
     }
   }
   // Hooks that the workflow does not create: only when the variable is exactly one workflow that the file imports under that name.
@@ -80,7 +80,7 @@ function diagnosticsFor(R, index, file) {
       const w = ws[0];
       const own = [...R.hooks.values()].flat().filter((x) => x.owner === h.recv && x.file === w.file);
       if (!own.length || own.some((x) => x.name === h.name)) continue;
-      out.push(warn(h, "workflow \"" + (w.id || h.recv) + "\" has no hook \"" + h.name + "\" (it has " + own.map((x) => x.name).join(", ") + ")", "tabhan-medusa.hook"));
+      out.push(warn(h, "workflow \"" + (w.id || h.recv) + "\" has no hook \"" + h.name + "\" (it has " + own.map((x) => x.name).join(", ") + ")", "tabhan-typescript.hook"));
     }
   }
   // URLs of the store and admin API that no route answers.
@@ -96,7 +96,7 @@ function diagnosticsFor(R, index, file) {
         const base = u.value.replace(/[?#].*$/, "").split(/[*:]/)[0].replace(/\/$/, "");
         if (R.routes.some((r) => r.url === base || r.url.startsWith(base + "/"))) continue;
       }
-      out.push(warn(u, (u.matcher ? "no API route matches \"" : "no API route answers \"") + u.value + "\"", "tabhan-medusa.route"));
+      out.push(warn(u, (u.matcher ? "no API route matches \"" : "no API route answers \"") + u.value + "\"", "tabhan-typescript.route"));
     }
   }
   return out;

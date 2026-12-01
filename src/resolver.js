@@ -60,12 +60,12 @@ function upstream(launch, opt, env) {
   if (!found) return;
   // Its `#!/usr/bin/env node` line needs node's folder on the PATH.
   const up = { command: found, args: opt("args", ["--stdio"]), env: { PATH: dirs.join(path.delimiter) } };
-  launch.env.TABHAN_MEDUSA_UPSTREAM = JSON.stringify(up);
+  launch.env.TABHAN_TS_UPSTREAM = JSON.stringify(up);
   const tsserver = opt("tsserverPath", "");
   if (tsserver) launch.initializationOptions = { tsserver: { path: tsserver } };
 }
 
-function resolveMedusa(input, env, mode) {
+function resolveServer(input, env, mode) {
   const root = input.root || process.cwd(); // index: the plugin runs it in the folder
   const settings = Object.assign({}, input.settings || {});
   const opt = (k, d) => (settings[k] === undefined || settings[k] === null || settings[k] === "" ? d : settings[k]);
@@ -77,7 +77,7 @@ function resolveMedusa(input, env, mode) {
   const args = ["--max-semi-space-size=4", "--expose-gc", file, mode, root];
   if (opt("autoExcludeCache", true)) addCacheExclude(root, storage);
   const launch = { command: process.execPath, args, env: { TABHAN_PLUGIN: PLUGIN_NAME } };
-  if (opt("diagnostics", true) === false) launch.env.TABHAN_MEDUSA_DIAGNOSTICS = "0";
+  if (opt("diagnostics", true) === false) launch.env.TABHAN_TS_DIAGNOSTICS = "0";
   if (mode === "typescript") upstream(launch, opt, env);
   return launch;
 }
@@ -87,5 +87,5 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => { data += c; });
 process.stdin.on("end", () => {
   const mode = process.argv[1] || "typescript";
-  process.stdout.write(JSON.stringify(resolveMedusa(JSON.parse(data || "{}"), process.env, mode)));
+  process.stdout.write(JSON.stringify(resolveServer(JSON.parse(data || "{}"), process.env, mode)));
 });

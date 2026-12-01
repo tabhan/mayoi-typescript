@@ -66,7 +66,7 @@ export function addCases(root) {
   }
 }
 
-const brief = (root, list) => list.map((d) => [d.file ? d.file.replace(root + "/", "") : "", d.range.start.line + 1, d.code.replace("tabhan-medusa.", ""), d.severity]);
+const brief = (root, list) => list.map((d) => [d.file ? d.file.replace(root + "/", "") : "", d.range.start.line + 1, d.code.replace("tabhan-typescript.", ""), d.severity]);
 
 test("the four kinds of warning, each with its place, and nothing for what is fine", async () => {
   const root = fixtureCopy();
@@ -82,7 +82,7 @@ test("the four kinds of warning, each with its place, and nothing for what is fi
     [CLIENT, 2, "route", 2],
     [MW, 5, "route", 2],
   ].sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)));
-  const msgs = Object.fromEntries(allDiagnostics(R, index).map((d) => [d.code.replace("tabhan-medusa.", ""), d.message]));
+  const msgs = Object.fromEntries(allDiagnostics(R, index).map((d) => [d.code.replace("tabhan-typescript.", ""), d.message]));
   assert.equal(msgs.event, 'Medusa: no event constant or emitter declares "brand.craeted"');
   assert.equal(msgs.zone, 'Medusa: "product.nowhere.after" is not a widget zone of this Medusa version');
   assert.match(msgs.hook, /workflow "create-brand" has no hook "brandCreatd" \(it has brandCreated\)/);
@@ -137,13 +137,13 @@ describe("published over stdio", () => {
   test("on its own: the warnings of an opened file, then none once fixed", async () => {
     const root = fixtureCopy();
     addCases(root);
-    const c = new Client(runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls" }), root);
+    const c = new Client(runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls" }), root);
     try {
       await c.initialize();
       c.open(SUB, "typescript");
       const m = await published(c, SUB, (d) => d.length === 1);
       assert.equal(m.params.diagnostics[0].severity, 2);
-      assert.equal(m.params.diagnostics[0].source, "tabhan-medusa");
+      assert.equal(m.params.diagnostics[0].source, "tabhan-typescript");
       assert.match(m.params.diagnostics[0].message, /^Medusa: no event constant or emitter declares "brand\.craeted"/);
       c.send({ method: "textDocument/didChange", params: { textDocument: { uri: c.uri(SUB), version: 2 }, contentChanges: [{ text: 'export const config = { event: "brand.created" }\n' }] } });
       await published(c, SUB, (d) => d.length === 0);
@@ -155,8 +155,8 @@ describe("published over stdio", () => {
   test("the diagnostics setting off: nothing is published", async () => {
     const root = fixtureCopy();
     addCases(root);
-    const launch = runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls", diagnostics: false });
-    assert.equal(launch.env.TABHAN_MEDUSA_DIAGNOSTICS, "0");
+    const launch = runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls", diagnostics: false });
+    assert.equal(launch.env.TABHAN_TS_DIAGNOSTICS, "0");
     const c = new Client(launch, root);
     try {
       await c.initialize();
@@ -164,7 +164,7 @@ describe("published over stdio", () => {
       await new Promise((r) => setTimeout(r, 1800));
       assert.deepEqual(c.notes.filter((m) => m.method === "textDocument/publishDiagnostics"), []);
     } finally { c.kill(); }
-    assert.equal(runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls" }).env.TABHAN_MEDUSA_DIAGNOSTICS, undefined);
+    assert.equal(runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls" }).env.TABHAN_TS_DIAGNOSTICS, undefined);
   });
 
   test("in front of typescript-language-server: its diagnostics and ours arrive as one list", { skip: installed ? false : "typescript-language-server is not installed" }, async () => {
@@ -172,17 +172,17 @@ describe("published over stdio", () => {
     addCases(root);
     const text = FILES[SUB] + "const wrong: number = \"text\"\n";
     writeFileSync(join(root, SUB), text);
-    const c = new Client(runServerResolver("tabhan-medusa.typescript", root), root);
+    const c = new Client(runServerResolver("tabhan-typescript.typescript", root), root);
     try {
       await c.initialize();
       c.open(SUB, "typescript", text);
-      const m = await published(c, SUB, (d) => d.some((x) => x.source === "tabhan-medusa") && d.some((x) => x.source !== "tabhan-medusa"));
-      const [ts] = m.params.diagnostics.filter((x) => x.source !== "tabhan-medusa");
+      const m = await published(c, SUB, (d) => d.some((x) => x.source === "tabhan-typescript") && d.some((x) => x.source !== "tabhan-typescript"));
+      const [ts] = m.params.diagnostics.filter((x) => x.source !== "tabhan-typescript");
       assert.match(ts.message, /string/);
-      assert.equal(m.params.diagnostics.filter((x) => x.source === "tabhan-medusa").length, 1);
+      assert.equal(m.params.diagnostics.filter((x) => x.source === "tabhan-typescript").length, 1);
       // Fixing the type error leaves ours.
       c.send({ method: "textDocument/didChange", params: { textDocument: { uri: c.uri(SUB), version: 2 }, contentChanges: [{ text: FILES[SUB] }] } });
-      await published(c, SUB, (d) => d.length === 1 && d[0].source === "tabhan-medusa");
+      await published(c, SUB, (d) => d.length === 1 && d[0].source === "tabhan-typescript");
     } finally { c.kill(); }
   });
 });

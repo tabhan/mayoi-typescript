@@ -1,4 +1,4 @@
-# tabhan-medusa
+# tabhan-typescript
 
 A [Mayoi](https://github.com/sorrycc/Mayoi) plugin for [Medusa](https://medusajs.com) v2 projects written in
 TypeScript. It brings TypeScript and JavaScript language support through
@@ -14,7 +14,7 @@ works in local folders and in SSH folders alike.
 ## Install
 
 ```sh
-mayoi plugin install tabhan/mayoi-medusa
+mayoi plugin install tabhan/mayoi-typescript
 ```
 
 Then open a Medusa project. The plugin finds the packages that depend on `@medusajs/*`, `payload` or `@payloadcms/*`,
@@ -32,7 +32,7 @@ nothing is lost.
 Gherkin `.feature` files are served by this plugin's server too (it declares the `gherkin` language for them).
 
 Do not install it together with tabhan-symfony, tabhan-oro or tabhan-php either: tabhan-symfony and tabhan-oro
-bring a server for JavaScript files too, and plugins of the same kind are ordered by name, so tabhan-medusa would
+bring a server for JavaScript files too, and plugins of the same kind are ordered by name, so tabhan-typescript would
 take JavaScript from them.
 
 ## Prerequisites
@@ -53,7 +53,7 @@ everything else (types, completion, diagnostics) is missing; **Plugins → Show 
 
 | Command | Windows / Linux | macOS |
 | --- | --- | --- |
-| **Go to Medusa Definition** | Ctrl+; | ⌘; |
+| **Go to Project Definition** | Ctrl+; | ⌘; |
 | **Rebuild Index** | Ctrl+Shift+; | ⌘⇧; |
 
 **Install Missing Language Servers** has no shortcut; find it in the command palette. A shortcut only binds while no
@@ -175,7 +175,7 @@ When the index cannot be sure (a name from a variable, a workflow under an alias
 is no warning. The `diagnostics` setting turns them off. They are added to typescript-language-server's own
 diagnostics of the same file.
 
-### Go to Medusa Definition
+### Go to Project Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
 workflows, steps, workflow hooks, events, API routes, modules and container keys, admin widget zones, subscribers,
@@ -203,7 +203,7 @@ server running, the command builds the index itself and says so in the plugin lo
 - **Original TypeScript of framework code** opens only when the package ships it; Medusa's npm packages usually do
   not, so definitions there open the compiled `.js`.
 - **Regular-expression matchers** in `middlewares.ts` and catch-all routes (`[...slug]`) are not matched as routes.
-- Links and scheduled jobs appear in **Go to Medusa Definition** only; the cursor does not act on them.
+- Links and scheduled jobs appear in **Go to Project Definition** only; the cursor does not act on them.
 - **Payload**: only configs written in source are seen: a collection whose slug comes from a parameter or is built
   at runtime, or a config object that no type, array or local factory marks, is not. Fields are counted, not listed.
   Admin URLs of Payload (`/admin/collections/x`) are not followed.
@@ -222,14 +222,14 @@ server running, the command builds the index itself and says so in the plugin lo
 
 ## Settings
 
-Set these under `plugins.tabhan-medusa` in settings.json, or on the Plugins page of the settings window.
+Set these under `plugins.tabhan-typescript` in settings.json, or on the Plugins page of the settings window.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `path` | `typescript-language-server` | The typescript-language-server program, by name or path. When it is not found, only Medusa names open |
 | `args` | `["--stdio"]` | Its arguments |
 | `tsserverPath` | empty | The `tsserver.js` of a TypeScript 5 or 6, when the project has none in `node_modules` and none is installed next to typescript-language-server |
-| `storagePath` | `.mayoi/tabhan-medusa` | Where the index files and the server's script go, relative to the project |
+| `storagePath` | `.mayoi/tabhan-typescript` | Where the index files and the server's script go, relative to the project |
 | `autoExcludeCache` | `true` | Add the storage folder to `.git/info/exclude`, so Git ignores it |
 | `diagnostics` | `true` | The warnings listed under Warnings. Applies when the language server starts |
 

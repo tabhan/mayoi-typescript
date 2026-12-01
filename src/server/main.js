@@ -1,5 +1,5 @@
 // Entry: node server.js <typescript|index> [root] [token]
-// typescript: a proxy in front of typescript-language-server (TABHAN_MEDUSA_UPSTREAM holds its launch as JSON) that
+// typescript: a proxy in front of typescript-language-server (TABHAN_TS_UPSTREAM holds its launch as JSON) that
 //   answers definition, hover and references for Medusa names and forwards everything else; a server of its own
 //   (those three requests only) when that program is not installed.
 // index: builds the index once, writes items.json and ends. The plugin runs it when a command needs the file and no
@@ -21,7 +21,7 @@ const { MAX_LINE } = require("./files");
 const mode = process.argv[2] || "typescript";
 const out = process.stdout;
 const send = (msg) => out.write(frame(msg));
-const NAME = process.env.TABHAN_PLUGIN || "tabhan-medusa";
+const NAME = process.env.TABHAN_PLUGIN || "tabhan-typescript";
 const log = (m) => process.stderr.write("[" + NAME + " " + mode + "] " + m + "\n");
 const docs = new Map(); // uri -> text
 const docInfo = new Map(); // uri -> {languageId, version}
@@ -88,8 +88,8 @@ function writeSoon() {
 
 // ---- Diagnostics ----
 // Our warnings for the open files, published with the upstream server's own for the same file (Mayoi keeps one list per
-// server and file, so the two are sent as one). Off with TABHAN_MEDUSA_DIAGNOSTICS=0 (the plugin's setting).
-const wantDiagnostics = process.env.TABHAN_MEDUSA_DIAGNOSTICS !== "0";
+// server and file, so the two are sent as one). Off with TABHAN_TS_DIAGNOSTICS=0 (the plugin's setting).
+const wantDiagnostics = process.env.TABHAN_TS_DIAGNOSTICS !== "0";
 const upDiags = new Map(); // uri -> the upstream's last publishDiagnostics params
 const oursDiags = new Map(); // uri -> our diagnostics last published
 let diagTimer = null;
@@ -204,7 +204,7 @@ function startIndex(rootUri, rootPath) {
 // Feature files have no upstream answer to fall back on, so they wait longer (still well under Mayoi's 5 s).
 const INDEX_WAIT = { own: 1200, proxy: 700, feature: 3000 };
 const delay = (ms, v) => new Promise((r) => { const t = setTimeout(() => r(v), ms); if (t.unref) t.unref(); });
-const proxied = mode === "typescript" && !!process.env.TABHAN_MEDUSA_UPSTREAM;
+const proxied = mode === "typescript" && !!process.env.TABHAN_TS_UPSTREAM;
 
 function lineLength(text, line) {
   let a = 0;
@@ -361,7 +361,7 @@ const OURS_WAIT = 3000; // how long ours may take once the upstream has answered
 
 function proxy() {
   let up;
-  try { up = JSON.parse(process.env.TABHAN_MEDUSA_UPSTREAM || "null"); } catch (e) { up = null; }
+  try { up = JSON.parse(process.env.TABHAN_TS_UPSTREAM || "null"); } catch (e) { up = null; }
   if (!up || !up.command) { log("no upstream server given"); process.exit(2); }
   const pending = new Map(); // request id (as JSON) -> state
   let child = null, running = false, restarted = 0, closing = false;

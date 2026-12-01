@@ -18,12 +18,12 @@ test("plugin/launch.mjs and src/local hold the current launcher and resolver (ru
 });
 
 test("name, version and the one language server for the TypeScript languages", () => {
-  assert.equal(manifest.name, "tabhan-medusa");
-  assert.equal(manifest.displayName, "Medusa (TypeScript, Medusa v2)");
+  assert.equal(manifest.name, "tabhan-typescript");
+  assert.equal(manifest.displayName, "TypeScript & JavaScript (Medusa, Symfony, Oro, Playwright-BDD)");
   assert.match(manifest.version, /^\d+\.\d+\.\d+(-dev)?$/, "a release X.Y.Z, or the next version with -dev on develop");
   const [s, ...more] = manifest.contributes.languageServers;
   assert.equal(more.length, 0);
-  assert.equal(s.id, "tabhan-medusa.typescript");
+  assert.equal(s.id, "tabhan-typescript.typescript");
   assert.deepEqual(s.languages, ["typescript", "javascript", "react", "gherkin"]);
   assert.deepEqual(manifest.contributes.languages.map((l) => [l.id, l.extensions]), [["gherkin", [".feature"]]]);
   assert.equal(s.install, "npm install -g typescript-language-server typescript@5");
@@ -44,19 +44,19 @@ test("settings have valid types and defaults, and the storage folder is this plu
     assert.equal(typeof v.default, types[v.type], k + " default");
     assert.ok(v.description, k + " description");
   }
-  assert.equal(manifest.contributes.settings.storagePath.default, ".mayoi/tabhan-medusa");
+  assert.equal(manifest.contributes.settings.storagePath.default, ".mayoi/tabhan-typescript");
 });
 
 test("every contribution id, command and shortcut uses the plugin's prefix; main exists", () => {
   const ids = [...manifest.contributes.commands.map((c) => c.id), ...manifest.contributes.languageServers.map((s) => s.id)];
-  for (const id of ids) assert.ok(id.startsWith("tabhan-medusa."), id);
+  for (const id of ids) assert.ok(id.startsWith("tabhan-typescript."), id);
   for (const c of manifest.contributes.commands) assert.ok(c.title && c["title:zh-Hans"], c.id);
   const cmds = new Set(manifest.contributes.commands.map((c) => c.id));
-  assert.deepEqual([...cmds].sort(), ["tabhan-medusa.goToDefinition", "tabhan-medusa.installServers", "tabhan-medusa.rebuildIndex"]);
+  assert.deepEqual([...cmds].sort(), ["tabhan-typescript.goToDefinition", "tabhan-typescript.installServers", "tabhan-typescript.rebuildIndex"]);
   for (const k of manifest.contributes.keybindings) assert.ok(cmds.has(k.command), k.command);
-  assert.deepEqual(manifest.contributes.keybindings.map((k) => [k.key, k.mac]), [["ctrl+;", "cmd+;"], ["ctrl+shift+;", "cmd+shift+;"]]);
+  assert.deepEqual(manifest.contributes.keybindings.map((k) => [k.key, k.mac]), [["ctrl+;", "cmd+;"], ["ctrl+alt+;", "cmd+alt+;"], ["ctrl+shift+;", "cmd+shift+;"], ["ctrl+alt+shift+;", "cmd+alt+shift+;"]]);
   assert.equal(statSync(join(repo, manifest.main)).isFile(), true);
-  assert.match(readFileSync(join(repo, "plugin/id.mjs"), "utf8"), /PREFIX = "tabhan-medusa"/);
+  assert.match(readFileSync(join(repo, "plugin/id.mjs"), "utf8"), /PREFIX = "tabhan-typescript"/);
 });
 
 test("main.ts is valid TypeScript for node's type stripping", () => {

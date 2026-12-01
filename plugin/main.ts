@@ -1,4 +1,4 @@
-// tabhan-medusa: Go to Medusa Definition, Rebuild Index and the install prompt for typescript-language-server. The
+// tabhan-typescript: Go to Project Definition, Rebuild Index and the install prompt for typescript-language-server. The
 // language server itself is in src/server (see scripts/build.mjs). Ids use PREFIX (./id.mjs).
 import { commands, events, process, settings, storage, window, workspace } from "mayoi";
 import { PREFIX } from "./id.mjs";
@@ -205,24 +205,24 @@ async function rebuildIndex() {
 }
 commands.register(PREFIX + ".rebuildIndex", rebuildIndex);
 
-// Go to Medusa Definition: a box of types (with counts), then a search box over what the index holds of that type.
+// Go to Project Definition: a box of types (with counts), then a search box over what the index holds of that type.
 async function goToDefinition() {
-  const at = await storageDir("Go to Medusa Definition");
+  const at = await storageDir("Go to Project Definition");
   if (!at) return;
   const t = timer();
   const list = await loadItems(at);
   if (!list) return;
   t.lap("list");
   if (!list.length) {
-    await window.notify("No Medusa names were found. The folder needs a package.json that depends on @medusajs packages.");
+    await window.notify("No names were found. The folder needs a Medusa, Payload, Puck or playwright-bdd package, or a Symfony or Oro project.");
     return;
   }
-  const type = await window.pick(typeItems(list), { placeholder: "Go to a Medusa definition: choose a type" });
+  const type = await window.pick(typeItems(list), { placeholder: "Go to a definition: choose a type" });
   if (!type) return;
   const shown = itemsOf(list, type.kind);
   t.lap("items");
-  const picked = pickLarge(window, shown, { placeholder: "Go to " + (type.kind ? type.label.toLowerCase() : "a Medusa definition") + " by name" });
-  console.log("Go to Medusa Definition: " + shown.length + " items; " + t.text());
+  const picked = pickLarge(window, shown, { placeholder: "Go to " + (type.kind ? type.label.toLowerCase() : "a definition") + " by name" });
+  console.log("Go to Project Definition: " + shown.length + " items; " + t.text());
   const it = await picked;
   if (it && it.file) await workspace.open(it.file, { line: it.line + 1 });
 }

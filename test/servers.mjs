@@ -18,8 +18,8 @@ export function suites(name, { open, prepare, settings }, body) {
         state.root = fixtureCopy();
         if (prepare) prepare(state.root);
         state.up = up;
-        const launch = runServerResolver("tabhan-medusa.typescript", state.root, Object.assign(up ? {} : { path: "no-such-tsls" }, settings || {}));
-        assert.equal(!!launch.env.TABHAN_MEDUSA_UPSTREAM, up);
+        const launch = runServerResolver("tabhan-typescript.typescript", state.root, Object.assign(up ? {} : { path: "no-such-tsls" }, settings || {}));
+        assert.equal(!!launch.env.TABHAN_TS_UPSTREAM, up);
         state.c = new Client(launch, state.root);
         await state.c.initialize();
         for (const [f, lang] of open) state.c.open(f, lang);

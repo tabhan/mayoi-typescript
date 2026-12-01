@@ -36,8 +36,8 @@ for (const [label, withUpstream] of [["on its own", false], ["in front of typesc
     let root, c;
     before(async () => {
       root = fixtureCopy();
-      const launch = runServerResolver("tabhan-medusa.typescript", root, withUpstream ? {} : { path: "no-such-tsls" });
-      assert.equal(!!launch.env.TABHAN_MEDUSA_UPSTREAM, withUpstream);
+      const launch = runServerResolver("tabhan-typescript.typescript", root, withUpstream ? {} : { path: "no-such-tsls" });
+      assert.equal(!!launch.env.TABHAN_TS_UPSTREAM, withUpstream);
       c = new Client(launch, root);
       await c.initialize();
       for (const f of [SUB, PCREATED, FLOW, HOOK, PHOOK, STEP, ROUTE, BRANDS, MW, DATA]) c.open(f, "typescript");
@@ -126,11 +126,11 @@ for (const [label, withUpstream] of [["on its own", false], ["in front of typesc
 
 test("the server's side files: items.json is written next to the server", async () => {
   const root = fixtureCopy();
-  const c = new Client(runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls" }), root);
+  const c = new Client(runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls" }), root);
   try {
     await c.initialize();
     c.open(SUB, "typescript");
-    const file = join(root, ".mayoi/tabhan-medusa/items.json");
+    const file = join(root, ".mayoi/tabhan-typescript/items.json");
     for (let i = 0; i < 60 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
     const items = JSON.parse(readFileSync(file, "utf8"));
     assert.ok(items.some((i) => i.kind === "workflow" && i.label === "create-brand" && i.file === "apps/backend/src/workflows/create-brand.ts" && i.line === 8));

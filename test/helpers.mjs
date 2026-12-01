@@ -17,12 +17,12 @@ export function tempDir(prefix) {
 
 // A copy of the fixture Medusa project (a pnpm workspace with a compiled framework in node_modules).
 export function fixtureCopy(name = "medusa") {
-  const dir = tempDir("tabhan-medusa-");
+  const dir = tempDir("tabhan-typescript-");
   cpSync(join(repo, "test/fixtures", name), dir, { recursive: true });
   return dir;
 }
 
-export function manifestResolve(id = "tabhan-medusa.typescript") {
+export function manifestResolve(id = "tabhan-typescript.typescript") {
   return JSON.parse(readFileSync(join(repo, "plugin.json"), "utf8")).contributes.languageServers.find((s) => s.id === id).resolve;
 }
 

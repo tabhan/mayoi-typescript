@@ -14,7 +14,7 @@ const JS = { name: "typescript-language-server", label: "typescript-language-ser
   packages: ["typescript-language-server", "typescript@5"], what: "TypeScript", languages: ["typescript", "javascript", "react"] };
 
 function check(names, env = process.env) {
-  const r = spawnSync("sh", ["-c", LAUNCHER, "tabhan-medusa", CHECK, JSON.stringify(names)], { encoding: "utf8", env });
+  const r = spawnSync("sh", ["-c", LAUNCHER, "tabhan-typescript", CHECK, JSON.stringify(names)], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }

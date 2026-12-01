@@ -13,13 +13,13 @@ const require = createRequire(import.meta.url);
 
 test("resolver: node runs the server from the storage folder; typescript-language-server goes in the environment", () => {
   const root = fixtureCopy();
-  const r = runServerResolver("tabhan-medusa.typescript", root, { args: ["--stdio", "--log-level=1"], tsserverPath: "/x/tsserver.js" });
+  const r = runServerResolver("tabhan-typescript.typescript", root, { args: ["--stdio", "--log-level=1"], tsserverPath: "/x/tsserver.js" });
   assert.equal(r.command, process.execPath);
-  assert.match(r.args.at(-3), /\.mayoi\/tabhan-medusa\/server-\w+\.js$/);
+  assert.match(r.args.at(-3), /\.mayoi\/tabhan-typescript\/server-\w+\.js$/);
   assert.deepEqual(r.args.slice(-2), ["typescript", root]);
   assert.ok(existsSync(r.args.at(-3)), "the server script is written once per version");
-  assert.equal(r.env.TABHAN_PLUGIN, "tabhan-medusa");
-  const up = r.env.TABHAN_MEDUSA_UPSTREAM && JSON.parse(r.env.TABHAN_MEDUSA_UPSTREAM);
+  assert.equal(r.env.TABHAN_PLUGIN, "tabhan-typescript");
+  const up = r.env.TABHAN_TS_UPSTREAM && JSON.parse(r.env.TABHAN_TS_UPSTREAM);
   if (up) {
     assert.deepEqual(up.args, ["--stdio", "--log-level=1"]);
     assert.deepEqual(r.initializationOptions, { tsserver: { path: "/x/tsserver.js" } });
@@ -28,27 +28,27 @@ test("resolver: node runs the server from the storage folder; typescript-languag
 
 test("resolver: without typescript-language-server the server runs alone; storagePath moves the folder", () => {
   const root = fixtureCopy();
-  const r = runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls", storagePath: ".cache/medusa" });
-  assert.equal(r.env.TABHAN_MEDUSA_UPSTREAM, undefined);
+  const r = runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls", storagePath: ".cache/medusa" });
+  assert.equal(r.env.TABHAN_TS_UPSTREAM, undefined);
   assert.match(r.args.at(-3), /\.cache\/medusa\/server-/);
 });
 
 test("resolver: the storage folder is added once to the Git exclude file, and not when autoExcludeCache is off", () => {
   const root = fixtureCopy();
   execFileSync("git", ["init", "-q"], { cwd: root });
-  runServerResolver("tabhan-medusa.typescript", root, { path: "x" });
-  runServerResolver("tabhan-medusa.typescript", root, { path: "x" });
+  runServerResolver("tabhan-typescript.typescript", root, { path: "x" });
+  runServerResolver("tabhan-typescript.typescript", root, { path: "x" });
   const exclude = readFileSync(join(root, ".git/info/exclude"), "utf8");
-  assert.equal(exclude.split("\n").filter((l) => l === "/.mayoi/tabhan-medusa/").length, 1);
+  assert.equal(exclude.split("\n").filter((l) => l === "/.mayoi/tabhan-typescript/").length, 1);
   const other = fixtureCopy();
   execFileSync("git", ["init", "-q"], { cwd: other });
-  runServerResolver("tabhan-medusa.typescript", other, { path: "x", autoExcludeCache: false });
-  assert.ok(!readFileSync(join(other, ".git/info/exclude"), "utf8").includes("tabhan-medusa"));
+  runServerResolver("tabhan-typescript.typescript", other, { path: "x", autoExcludeCache: false });
+  assert.ok(!readFileSync(join(other, ".git/info/exclude"), "utf8").includes("tabhan-typescript"));
 });
 
 test("resolver: node finds itself without nvm on the PATH, and a local folder runs the same resolver with node alone", () => {
   const root = fixtureCopy();
-  const bare = runServerResolver("tabhan-medusa.typescript", root, { path: "x" }, { HOME: process.env.HOME, PATH: "/usr/bin:/bin", NVM_DIR: process.env.NVM_DIR || "" });
+  const bare = runServerResolver("tabhan-typescript.typescript", root, { path: "x" }, { HOME: process.env.HOME, PATH: "/usr/bin:/bin", NVM_DIR: process.env.NVM_DIR || "" });
   assert.ok(bare.command.endsWith("/node"));
   const local = spawnSync(process.execPath, [join(repo, "src/local/typescript.cjs")], { input: JSON.stringify({ root, settings: { path: "x" } }), encoding: "utf8" });
   assert.equal(local.status, 0, local.stderr);
@@ -57,7 +57,7 @@ test("resolver: node finds itself without nvm on the PATH, and a local folder ru
 
 test("the index mode builds once, writes items.json and the answer to the token, then ends", () => {
   const root = fixtureCopy();
-  const r = runServerResolver("tabhan-medusa.typescript", root, {});
+  const r = runServerResolver("tabhan-typescript.typescript", root, {});
   const out = spawnSync(r.command, [...r.args.slice(0, -2), "index", root, "12345"], { env: { ...process.env, ...r.env }, encoding: "utf8", timeout: 30000 });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stderr, /indexed \{"event":\d+,"workflow":2/);
@@ -75,7 +75,7 @@ test("files that are not what they should be do not stop the index or the answer
   mkdirSync(join(src, "deep/a/b/c/d/e/f"), { recursive: true });
   writeFileSync(join(src, "deep/a/b/c/d/e/f/route.ts"), "export const GET = () => {}\n");
   writeFileSync(join(src, "big.ts"), "export const big = '" + "x".repeat(3 * 1024 * 1024) + "'\n");
-  const c = new Client(runServerResolver("tabhan-medusa.typescript", root, { path: "no-such-tsls" }), root);
+  const c = new Client(runServerResolver("tabhan-typescript.typescript", root, { path: "no-such-tsls" }), root);
   try {
     await c.initialize();
     const sub = "apps/backend/src/subscribers/brand-created.ts";
