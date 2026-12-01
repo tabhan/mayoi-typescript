@@ -11,7 +11,9 @@ const path = require("path");
 const { reader, frame } = require("./rpc");
 const { applyChanges, toPath } = require("./text");
 const { Index } = require("./index");
-const { targetAt, lexOf } = require("./cursor");
+const { targetAt, lexOf, stringTargetAt, importTargetAt } = require("./cursor");
+const { Framework } = require("./framework");
+const nav = require("./jsnav");
 const lookup = require("./lookup");
 const { items } = require("./items");
 const { diagnosticsFor } = require("./diagnostics");
@@ -26,6 +28,7 @@ const log = (m) => process.stderr.write("[" + NAME + " " + mode + "] " + m + "\n
 const docs = new Map(); // uri -> text
 const docInfo = new Map(); // uri -> {languageId, version}
 let index = null;
+let fw = null; // the Symfony/Oro pack: what tabhan-oro and tabhan-symfony wrote for JavaScript
 
 // The storage folder: this script's. The side files below are for the plugin's commands.
 const storage = path.dirname(process.argv[1] || ".");
@@ -191,6 +194,7 @@ function startIndex(rootUri, rootPath) {
   if (index) return undefined;
   const t = Date.now();
   index = new Index(root, log);
+  fw = new Framework(root, log);
   index.onChange = () => { writeSoon(); diagSoon(); };
   if (mode !== "index") watchStorage();
   return index.build().then((s) => {
@@ -225,21 +229,34 @@ function plausible(text, pos, file) {
   return strings.some((s) => s.start < here && here <= s.end) || /[.]\s*\w*$/.test(line.slice(0, pos.character)) || /^\w*\s*[.]/.test(line.slice(pos.character));
 }
 
-// The target under the cursor: {t, R}, or {t: null}.
+// The target under the cursor: {t, R, file}, or {t: null}. Module names, routes and translation keys need no index
+// (R is null then); names the index knows wait for it, as far as the request may (INDEX_WAIT).
 async function target(params) {
   const text = docs.get(params.textDocument.uri);
   if (text === undefined || !index) return { t: null };
   const file = toPath(params.textDocument.uri);
   if (lineLength(text, params.position.line) > MAX_LINE) return { t: null };
+  const feature = /\.feature$/i.test(file || "");
+  const quiet = (t) => ({ t, R: null, file });
+  if (!feature) {
+    let t = null;
+    try { t = stringTargetAt(text, params.position, file, fw.active()); } catch (e) { log(String(e && e.stack || e)); }
+    if (t) return quiet(t);
+  }
+  const imported = () => {
+    if (feature) return null;
+    try { return importTargetAt(text, params.position, file); } catch (e) { log(String(e && e.stack || e)); return null; }
+  };
   if (!index.isReady) {
-    if (proxied && !plausible(text, params.position, file)) return { t: null };
-    await Promise.race([index.build().catch(() => {}), delay(/\.feature$/i.test(file || "") ? INDEX_WAIT.feature : proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
-    if (!index.isReady) return { t: null };
+    // A file the index has no names for (a project without Medusa or test code), or a place that cannot hold one: no wait.
+    if (!feature && (!index.mayName(file) || (proxied && !plausible(text, params.position, file)))) return quiet(imported());
+    await Promise.race([index.build().catch(() => {}), delay(feature ? INDEX_WAIT.feature : proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
+    if (!index.isReady) return quiet(imported());
   }
   const R = index.resolved();
   let t = null;
   try { t = targetAt(text, params.position, file, R); } catch (e) { log(String(e && e.stack || e)); }
-  return { t, R, file };
+  return { t: t || imported(), R, file };
 }
 
 // Changes of an open project file reach the index after a pause in the typing.
@@ -276,24 +293,42 @@ function onSave(m) {
 // null, or {result, alone} (ours stands without the upstream's) or {result, join(r)} (how it joins the upstream's response r).
 const asLocations = (list) => list.map(lookup.toLocation);
 async function ours(m) {
-  const { t, R } = await target(m.params);
+  const { t, R, file } = await target(m.params);
   if (!t) return null;
+  const ctx = { root: index.root, fw, file };
+  const node = t.kind === "jsModule" ? nav.moduleOf(index.root, fw, t.name, file) : null;
+  // Node's rules are the upstream's too: for a module name they decided, and for a name an import gave, its answer
+  // wins and ours is for when it has none (for an imported name: or when it stops at the import in this file).
+  const upstreamFirst = t.kind === "jsImport" || (t.kind === "jsModule" && !!node && !node.own);
   if (m.method === "textDocument/definition") {
-    const locs = lookup.definitions(R, t);
-    return locs.length ? { result: asLocations(locs), alone: true } : null;
+    const locs = lookup.definitions(R, t, ctx);
+    if (!locs.length) return null;
+    if (upstreamFirst) {
+      const mine = asLocations(locs);
+      return { result: mine, join: (r) => {
+        const got = r.error || !r.result ? [] : [].concat(r.result);
+        const stuck = (l) => t.kind === "jsImport" && (l.uri || l.targetUri) === m.params.textDocument.uri
+          && ((l.targetSelectionRange || l.range).start.line >= t.line && (l.targetSelectionRange || l.range).start.line <= t.endLine);
+        return got.length && !got.every(stuck) ? r : { id: m.id, result: mine };
+      } };
+    }
+    return { result: asLocations(locs), alone: true };
   }
   if (m.method === "textDocument/hover") {
-    const v = lookup.hover(R, t, index.root);
+    const v = lookup.hover(R, t, ctx);
     if (!v) return null;
     const mine = { contents: { kind: "markdown", value: v } };
     return { result: mine, join: (r) => {
       const res = r.result;
       if (r.error || !res) return { id: m.id, result: mine };
+      // The language server explains an imported name better than the line of its module does.
+      if (t.kind === "jsImport") return r;
       const fence = (x) => (typeof x === "string" ? x : x && x.language ? "```" + x.language + "\n" + x.value + "\n```" : (x && x.value) || "");
       const c = res.contents;
       const prev = Array.isArray(c) ? c.map(fence).join("\n\n") : fence(c);
       if (!prev) return { id: m.id, result: Object.assign({}, res, mine) };
-      return { id: m.id, result: Object.assign({}, res, { contents: { kind: "markdown", value: v + "\n\n---\n\n" + prev } }) };
+      const value = t.kind === "jsModule" ? prev + "\n\n---\n\n" + v : v + "\n\n---\n\n" + prev;
+      return { id: m.id, result: Object.assign({}, res, { contents: { kind: "markdown", value } }) };
     } };
   }
   const extra = asLocations(lookup.references(R, t));

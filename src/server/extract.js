@@ -585,7 +585,7 @@ function extract(text, ctx) {
   }
 
   // ---- playwright-bdd step definitions ----
-  if (ctx.project && (/\.steps?\.[cm]?[jt]sx?$/.test(ctx.file) || /[/\\]steps[/\\]/.test(ctx.file)) && /\b(?:Given|When|Then|Step)\b/.test(code)) {
+  if (ctx.project && (ctx.steps || /\.steps?\.[cm]?[jt]sx?$/.test(ctx.file) || /[/\\]steps[/\\]/i.test(ctx.file)) && /\b(?:Given|When|Then|Step)\b/.test(code)) {
     const re = /(?<![\w$.])(?:[\w$]+\.)?(Given|When|Then|Step)\s*(?:<[^()=;]*>)?\s*\(\s*/g;
     let m;
     while ((m = re.exec(code))) {

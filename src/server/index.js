@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { each, pacer, readStat, readText } = require("./files");
 const { extract } = require("./extract");
+const bdd = require("./bdd");
 
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 const FEATURE = /\.feature$/;
@@ -212,6 +213,9 @@ class Index {
     this.pkgs = [];
     this.srcDirs = [];
     this.bddDirs = []; // packages with features: their .feature files, wherever they are
+    this.bdd = new bdd.Found(root); // the e2e folders and playwright config globs of any project (bdd.js)
+    // The packages found before the first build: whether the index may hold names for a file at all.
+    try { this.hasPackages = discover(root).length > 0; } catch (e) { this.hasPackages = false; }
     this.pkgDirs = new Map(); // package name -> folder
     this.zoneFile = null;
     this.zoneLocs = new Map(); // zone name -> {file, line, character, length}
@@ -226,12 +230,17 @@ class Index {
 
   isProjectFile(file) { return !!this.ctxFor(file); }
 
-  ctxFor(file, srcDirs, bddDirs) {
+  // Whether the index can hold a name for the file (a request may wait for the index): a project with Medusa, Payload,
+  // Puck or test packages, or a place where test files are.
+  mayName(file) { return this.hasPackages || this.pkgs.length > 0 || this.bdd.own(file); }
+
+  ctxFor(file, srcDirs, bddDirs, found) {
+    const own = found || this.bdd;
     if (FEATURE.test(file)) {
-      return (bddDirs || this.bddDirs).some((d) => file.startsWith(d + path.sep)) ? { file, project: true, core: false, feature: true } : null;
+      return (bddDirs || this.bddDirs).some((d) => file.startsWith(d + path.sep)) || own.own(file) ? { file, project: true, core: false, feature: true } : null;
     }
     const dir = (srcDirs || this.srcDirs).find((d) => file.startsWith(d + path.sep));
-    if (!dir) return null;
+    if (!dir) return own.own(file) ? { file, project: true, core: false, steps: true, route: null } : null;
     return { file, project: true, core: false, route: routeUrl(path.join(dir, "api"), file) };
   }
 
@@ -256,7 +265,8 @@ class Index {
     const pkgs = discover(root);
     const srcDirs = pkgs.map((p) => p.src);
     const bddDirs = pkgs.filter((p) => p.bdd).map((p) => p.dir);
-    const ctxFor = (file) => this.ctxFor(file, srcDirs, bddDirs);
+    const found = await bdd.discover(root, pace);
+    const ctxFor = (file) => this.ctxFor(file, srcDirs, bddDirs, found);
     const core = corePackages(root, pkgs);
     const facts = new Map();
     const jobs = []; // {file, ctx, need}
@@ -269,6 +279,9 @@ class Index {
     for (const d of bddDirs) {
       for (const f of await walk(d, (n) => FEATURE.test(n))) { jobs.push({ file: f, ctx: ctxFor(f) }); await pace(); }
     }
+    // The e2e folders and configured globs (Oro and Symfony layouts), where the files are not in a package above.
+    const have = new Set(jobs.map((j) => j.file));
+    for (const f of [...found.files].sort()) if (!have.has(f)) jobs.push({ file: f, ctx: ctxFor(f) });
     const nProject = jobs.length;
     let zoneFile = null;
     for (const c of core) {
@@ -302,6 +315,7 @@ class Index {
     this.pkgs = pkgs;
     this.srcDirs = srcDirs;
     this.bddDirs = bddDirs;
+    this.bdd = found;
     this.pkgDirs = new Map(pkgs.filter((p) => p.name).map((p) => [p.name, p.dir]));
     this.zoneFile = zoneFile;
     this.zoneLocs = zoneFile ? scanZones(zoneFile) : new Map();

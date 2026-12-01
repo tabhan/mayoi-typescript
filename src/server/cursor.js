@@ -4,6 +4,8 @@ const { lex } = require("./lex");
 const { lineStarts, offsetAt } = require("./text");
 const { METHODS, STEP_LINE } = require("./extract");
 const { payloadApi } = require("./index");
+const js = require("./js");
+const { stringTarget } = require("./framework");
 
 const URL_STRING = /^(?:https?:\/\/[^/\s]+|\$\{[^}]*\})?\/[A-Za-z]/;
 const lexed = new Map(); // text -> {code, strings}, the last few
@@ -135,4 +137,32 @@ function targetAt(text, pos, file, R) {
   return null;
 }
 
-module.exports = { targetAt, lexOf };
+// The target of a string that names something by the code around it, whatever the project: a module name
+// (jsModule {name}) and, in a Symfony or Oro project (fwOn), a route of routing.generate('x') (route {name}) and a
+// translation key of __('x') (trans {name}). Needs no index. null for anything else.
+function stringTargetAt(text, pos, file, fwOn) {
+  if (/\.feature$/i.test(file)) return null;
+  const starts = lineStarts(text);
+  if (pos.line >= starts.length) return null;
+  const off = offsetAt(starts, text, pos);
+  const { code, strings } = lexOf(text);
+  const s = stringAt(strings, off);
+  if (!s || off <= s.start) return null;
+  const v = s.value;
+  if (!v || v.length > 200 || /\s/.test(v) || v.includes("${")) return null;
+  const before = code.slice(Math.max(0, s.start - 6000), s.start);
+  if (js.isModuleName(before)) return { kind: "jsModule", name: v };
+  return fwOn ? stringTarget(before.slice(-60), v) : null;
+}
+
+// The identifier under the cursor when an import gave it (or a member of one): {kind: "jsImport", ...}, or null.
+function importTargetAt(text, pos, file) {
+  if (/\.feature$/i.test(file)) return null;
+  const starts = lineStarts(text);
+  if (pos.line >= starts.length) return null;
+  const off = offsetAt(starts, text, pos);
+  if (stringAt(lexOf(text).strings, off)) return null; // a string is no identifier
+  return js.importAt(text, pos);
+}
+
+module.exports = { targetAt, lexOf, stringTargetAt, importTargetAt, stringAt };

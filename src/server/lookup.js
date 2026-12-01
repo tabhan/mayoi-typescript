@@ -5,6 +5,7 @@ const { matchRoutes } = require("./index");
 const { toUri } = require("./text");
 const { original } = require("./sourcemap");
 const { matchSteps, usesOf } = require("./steps");
+const nav = require("./jsnav");
 
 const MAX = 60;
 
@@ -25,8 +26,19 @@ function urlRoutes(R, u) {
   return v;
 }
 
-function definitions(R, t) {
+// ctx: {root, fw, file}: what the answers for module names, routes and translation keys read besides the index.
+function definitions(R, t, ctx) {
   switch (t.kind) {
+    case "jsModule": {
+      const m = nav.moduleOf(ctx.root, ctx.fw, t.name, ctx.file);
+      return m ? [{ file: m.file, line: 0, character: 0, length: 0 }] : [];
+    }
+    case "jsImport": {
+      const p = nav.importOf(ctx.root, ctx.fw, t, ctx.file);
+      return p ? [p] : [];
+    }
+    case "route": return uniq(ctx.fw.routes(t.name).map((r) => ({ file: r.file, line: r.line, character: 0, length: 0 })));
+    case "trans": return uniq(ctx.fw.translations(t.name).map((d) => ({ file: d.file, line: d.line, character: 0, length: 0 })));
     case "event": {
       const e = R.events.get(t.name);
       if (!e) return [];
@@ -128,13 +140,44 @@ function describeZone(name) {
   return "the " + entity + " " + page + " page" + (where ? ", " + where : pos ? ", " + pos : "");
 }
 
-function hover(R, t, root) {
+const shorten = (v, n) => (v.length > n ? v.slice(0, n - 1) + "…" : v).replace(/\s+/g, " ");
+
+function hover(R, t, ctx) {
+  const root = ctx.root;
   const rel = (l) => {
     const r = path.relative(root, l.file);
     return (r.startsWith("..") ? l.file : r).split(path.sep).join("/") + ":" + (l.line + 1);
   };
   const list = (xs, n) => xs.slice(0, n || 6).map((x) => "- `" + rel(x) + "`").join("\n") + (xs.length > (n || 6) ? "\n- and " + (xs.length - (n || 6)) + " more" : "");
   switch (t.kind) {
+    case "jsModule": {
+      const m = nav.moduleOf(root, ctx.fw, t.name, ctx.file);
+      return m ? "**module** `" + t.name + "` — `" + nav.rel(root, m.file) + "`" : null;
+    }
+    case "jsImport": {
+      const p = nav.importOf(root, ctx.fw, t, ctx.file);
+      if (!p) return null;
+      return "**module** `" + t.module + "`" + (t.member ? " · `" + t.member + "`" : "") + " — `" + nav.rel(root, p.file) + ":" + (p.line + 1) + "`"
+        + (p.snippet ? "\n```javascript\n" + p.snippet + "\n```" : "");
+    }
+    case "route": {
+      const rs = ctx.fw.routes(t.name);
+      if (!rs.length) return null;
+      const r = rs[0];
+      return "**route** `" + t.name + "`" + (r.path ? "\n\n`" + (r.methods.length ? r.methods.join("|") + " " : "") + r.path + "`" : "")
+        + (r.controller ? "\n\n" + r.controller : "") + "\n\n`" + nav.rel(root, r.file) + ":" + (r.line + 1) + "`";
+    }
+    case "trans": {
+      const defs = ctx.fw.translations(t.name);
+      if (!defs.length) return null;
+      const lines = ["**translation** `" + t.name + "`"];
+      for (const d of defs.slice(0, 12)) {
+        lines.push("- `" + d.locale + "` " + d.domain + ": " + (d.value ? "“" + shorten(d.value, d.locale === "en" ? 300 : 100).replace(/([\\`*_<>[\]])/g, "\\$1") + "”" : "(empty)")
+          + " — `" + nav.rel(root, d.file) + ":" + (d.line + 1) + "`");
+      }
+      if (defs.length > 12) lines.push("- … " + (defs.length - 12) + " more");
+      return lines.join("\n");
+    }
     case "event": {
       const e = R.events.get(t.name);
       if (!e) return null;
