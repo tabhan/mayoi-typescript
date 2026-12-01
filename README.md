@@ -131,11 +131,20 @@ may be a constant, also an imported one.
 
 Only slugs that a definition declares are answered, so ordinary strings stay with typescript-language-server.
 
+### Puck components and blocks
+
+Components are the keys of `components: { Hero: { render, ... } }` (also an entry that is a variable, in a file that
+imports Puck) and constants typed `ComponentConfig` with a `render`. A block is an object with `type: "Hero"` and
+`props` next to it, as in page data, seeds and tests; the names in a category's `components: ["Hero", ...]` count too.
+On a block's `type` or a category's name, **Go to Definition** opens the component (every definition, e.g. the editor
+and the server config); on the component's key, **Find References** lists the blocks. Hover counts both. Seed data in
+`.json` files is not read (see Limitations).
+
 ### Go to Medusa Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
 workflows, steps, workflow hooks, events, API routes, modules and container keys, admin widget zones, subscribers,
-links (`defineLink`), scheduled jobs, Payload collections and Payload globals. Framework entries open the original TypeScript when the package ships its
+links (`defineLink`), scheduled jobs, Payload collections, Payload globals and Puck blocks. Framework entries open the original TypeScript when the package ships its
 source and a source map points to it, and the compiled `.js` otherwise.
 
 ### Rebuild Index
@@ -163,6 +172,10 @@ server running, the command builds the index itself and says so in the plugin lo
 - **Payload**: only configs written in source are seen: a collection whose slug comes from a parameter or is built
   at runtime, or a config object that no type, array or local factory marks, is not. Fields are counted, not listed.
   Admin URLs of Payload (`/admin/collections/x`) are not followed.
+- **Puck**: a component registered under another name than its key, or by spreading or `Object.fromEntries`, is
+  found by the key it has in the source. Blocks in **`.json` files** (seed data) are not found: Mayoi sends a server
+  only the languages it lists, and this plugin does not claim `json`, which would take JSON files away from a JSON
+  language server.
 - Mayoi runs one server per language, so a project with `.ts`, `.js` and `.tsx` files starts up to three servers,
   each building its own index (about a second on a large monorepo).
 - Windows local folders use `localResolve`, which is written for them but has not been tried on a real Windows host.

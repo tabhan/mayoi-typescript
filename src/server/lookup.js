@@ -52,6 +52,12 @@ function definitions(R, t) {
       const c = R.collections.get(t.name);
       return c ? uniq(c.defs.map(loc)) : [];
     }
+    case "component": {
+      const c = R.components.get(t.name);
+      if (!c) return [];
+      const keys = c.defs.filter((d) => !d.typed);
+      return uniq((keys.length ? keys : c.defs).map(loc));
+    }
     default: return [];
   }
 }
@@ -97,6 +103,10 @@ function references(R, t) {
     }
     case "collection": {
       const c = R.collections.get(t.name);
+      return c ? uniq(c.uses.map(loc)) : [];
+    }
+    case "component": {
+      const c = R.components.get(t.name);
       return c ? uniq(c.uses.map(loc)) : [];
     }
     default: return [];
@@ -177,6 +187,11 @@ function hover(R, t, root) {
       let s = "**Payload " + c.kind + "** `" + t.name + "`\n\nDefined in `" + rel(d) + "`" + (n ? ", " + n : "");
       s += "\n\n" + c.uses.length + " use" + (c.uses.length === 1 ? "" : "s") + " in the source" + (c.uses.length ? ":\n" + list(c.uses) : "");
       return s;
+    }
+    case "component": {
+      const c = R.components.get(t.name);
+      if (!c || !c.defs.length) return null;
+      return "**Puck component** `" + t.name + "`\n\nDefined in:\n" + list(c.defs, 4) + "\n\n" + c.uses.length + " block" + (c.uses.length === 1 ? "" : "s") + " and category entr" + (c.uses.length === 1 ? "y" : "ies") + " in the source" + (c.uses.length ? ":\n" + list(c.uses) : "");
     }
     default: return null;
   }

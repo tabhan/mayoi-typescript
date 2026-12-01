@@ -50,8 +50,8 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   (proxy) and only when the cursor could be on a name (`plausible`); lines over `MAX_LINE` and files over 2 MB are
   skipped; the proxy forwards at once and joins ours when the upstream answers (`UP_WAIT` 2.5 s, `OURS_WAIT` 3 s,
   inside Mayoi's 5 s budget); the upstream is restarted once.
-- **Packages** (`discover`): a package is indexed when its dependencies include `@medusajs/*` or `payload`/`@payloadcms/*` (each
-  recorded as a flag on the package),
+- **Packages** (`discover`): a package is indexed when its dependencies include `@medusajs/*`, `payload`/`@payloadcms/*` or
+  `@puckeditor/*`/`@measured/puck` (each recorded as a flag on the package),
   and so is every workspace package those depend on (constants imported from them). The facts of one file are
   gathered whatever the packages are: each kind of fact is gated by a cheap text test.
 - **Payload** (`extract.js`, `payloadDefs`/`payloadUses`): a definition is a `slug:` property of an object that is
@@ -60,6 +60,10 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   `container()` and `directProps()` of `lex.js`, which look at bracket structure only). Uses are `collection:`,
   `relationTo:`, the slug of `*Global*({ slug })` calls and REST strings (`payloadApi`: the segment after `/api`).
   A string is answered only when it is a defined slug and sits after one of those keys.
+- **Puck**: components are the keys of a `components: {` object whose value has `render` (identifiers only in files
+  that import Puck) and constants typed `ComponentConfig`; a block is an object with `type: "<Name>"` and a `props`
+  key. `.json` is not handled because the server only receives the languages its manifest lists, and claiming `json`
+  would take JSON from any JSON language server (`serverContrib` picks the first plugin).
 - **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
   workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
   name (as before, except that a bare lower-case `resolve(name)` needs an own or imported constant).

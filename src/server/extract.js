@@ -19,7 +19,7 @@ function blank(ctx) {
   return {
     file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
     subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
-    imports: {}, payloadDefs: [], payloadUses: [],
+    imports: {}, payloadDefs: [], payloadUses: [], components: [], blocks: [],
   };
 }
 
@@ -500,6 +500,63 @@ function extract(text, ctx) {
         const sp = directProps(code, bareOf(), o, close).get("slug");
         if (sp && sp.value >= 0) add(sp.value, "global");
       }
+    }
+  }
+
+  // ---- Puck components (config.components) and the blocks that use them ----
+  const puckFile = code.includes("@puckeditor/") || code.includes("@measured/puck");
+  if (ctx.project && code.includes("components")) {
+    for (const m of code.matchAll(/\bcomponents\s*:\s*/g)) {
+      const from = m.index + m[0].length;
+      if (code[from] === "{") {
+        const close = matchClose(bareOf(), from);
+        if (close < 0) continue;
+        for (const [name, pr] of directProps(code, bareOf(), from, close)) {
+          let v = pr.value;
+          let ok = false;
+          if (v >= 0) {
+            while (v < code.length && /\s/.test(code[v])) v++;
+            if (code[v] === "{") {
+              const vc = matchClose(bareOf(), v);
+              if (vc > 0) ok = directProps(code, bareOf(), v, vc).has("render");
+            } else if (puckFile && /^[A-Za-z_$][\w$]*\s*(?:,|\}|$)/.test(code.slice(v, v + 80))) ok = true;
+          } else if (puckFile) ok = true;
+          if (!ok || !/^[A-Za-z_$][\w$-]*$/.test(name)) continue;
+          const p = at(pr.at);
+          f.components.push({ name, line: p.line, character: p.character, length: name.length, typed: false });
+        }
+      } else if (code[from] === "[" && puckFile) {
+        const cl = matchClose(bareOf(), from);
+        for (const s of strings) {
+          if (s.start > from && s.end < (cl < 0 ? from + 2000 : cl) && s.quote !== "`" && /^[A-Za-z_$][\w$-]*$/.test(s.value)) {
+            const p = at(s.start + 1);
+            f.payloadUses.push({ via: "component", lit: s.value, line: p.line, character: p.character, length: s.value.length });
+          }
+        }
+      }
+    }
+  }
+  if (ctx.project && code.includes("ComponentConfig")) {
+    const re = new RegExp("(?:const|let|var)\\s+(" + ID + ")\\s*:\\s*ComponentConfig\\b[^=;]*=\\s*\\{", "g");
+    let m;
+    while ((m = re.exec(code))) {
+      const o = m.index + m[0].length - 1;
+      const close = matchClose(bareOf(), o);
+      if (close < 0 || !directProps(code, bareOf(), o, close).has("render")) continue;
+      const p = at(m.index + m[0].indexOf(m[1], 5));
+      f.components.push({ name: m[1], line: p.line, character: p.character, length: m[1].length, typed: true });
+    }
+  }
+  // A block: { type: "Hero", props: {...} }, in seed data and tests.
+  if (ctx.project && code.includes("props") && code.includes("type")) {
+    for (const m of code.matchAll(/\btype\s*:\s*(["'])([A-Za-z_$][\w$-]*)\1/g)) {
+      const o = container(bareOf(), m.index);
+      if (o < 0 || code[o] !== "{") continue;
+      const close = matchClose(bareOf(), o);
+      if (close < 0 || close - o > 6000 || !directProps(code, bareOf(), o, close).has("props")) continue;
+      const idx = m.index + m[0].indexOf(m[2], 5);
+      const p = at(idx);
+      f.blocks.push({ name: m[2], line: p.line, character: p.character, length: m[2].length });
     }
   }
 

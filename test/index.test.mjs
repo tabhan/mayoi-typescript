@@ -21,7 +21,7 @@ before(async () => {
 
 test("packages: the workspace packages that depend on @medusajs, not the others", () => {
   assert.deepEqual(discover(root).map((p) => p.dir.replace(root + "/", "")).sort(),
-    ["apps/backend", "apps/cms", "apps/storefront", "packages/shared"], "Medusa and Payload packages, and the workspace package a Medusa package imports");
+    ["apps/backend", "apps/cms", "apps/storefront", "apps/web", "packages/shared"], "Medusa, Payload and Puck packages, and the workspace package a Medusa package imports");
   assert.ok(!R.strs.has("plain.noise") && !R.events.has("plain.noise"), "packages/plain has no Medusa dependency");
   assert.deepEqual(pnpmGlobs("packages:\n  - 'apps/*'\n  - \"packages/*\"\n  - !x\nother: 1\n"), ["apps/*", "packages/*", "!x"]);
 });

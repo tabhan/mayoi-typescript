@@ -78,6 +78,7 @@ const markersOf = (j) => {
   return {
     medusa: names.some((n) => n.startsWith("@medusajs/")),
     payload: names.some((n) => n === "payload" || n.startsWith("@payloadcms/")),
+    puck: names.some((n) => n === "@measured/puck" || n.startsWith("@puckeditor/")),
   };
 };
 
@@ -103,7 +104,7 @@ function discover(root) {
   }
   // The packages with code the plugin knows, and the workspace packages they depend on (the constants that those
   // import live there).
-  const out = all.filter((p) => p.medusa || p.payload);
+  const out = all.filter((p) => p.medusa || p.payload || p.puck);
   const names = new Map(all.filter((p) => p.name).map((p) => [p.name, p]));
   for (let i = 0; i < out.length; i++) {
     for (const d of out[i].deps) {
@@ -447,8 +448,9 @@ function resolve(index) {
   const add = (map, k, v) => { (map.get(k) || map.set(k, []).get(k)).push(v); };
   const keyOf = (name) => keys.get(name) || keys.set(name, { name, modules: [], registers: [], consts: [], uses: [] }).get(name);
   const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map();
-  const collections = new Map();
+  const collections = new Map(), components = new Map();
   const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
+  const comp = (name) => components.get(name) || components.set(name, { name, defs: [], uses: [] }).get(name);
   for (const f of index.facts.values()) {
     for (const w of f.workflows) {
       const id = val(w.id, f.file);
@@ -493,6 +495,7 @@ function resolve(index) {
       c.kind = d.kind;
       c.defs.push(loc(f, d, { fields: d.fields, spread: d.spread, kind: d.kind }));
     }
+    for (const c of f.components) comp(c.name).defs.push(loc(f, c, { typed: c.typed }));
     if (f.route && f.route.methods.length) {
       const first = f.route.methods[0];
       routes.push({ url: f.route.url, segs: segments(f.route.url), methods: f.route.methods, file: f.file, line: first.line, character: first.character, core: !!f.core });
@@ -504,19 +507,22 @@ function resolve(index) {
       for (const c of list) keyOf(c.value).consts.push({ file: c.file, line: c.line, character: c.character, length: k.length - key.length - 1, core: c.core, const: k });
     }
   }
-  // Uses of Payload collections: needs every definition first.
+  // Uses of Payload collections and Puck components: needs every definition first.
   for (const f of index.facts.values()) {
     for (const u of f.payloadUses) {
       const n = val(u, f.file);
-      const c = n && collections.get(n);
-      if (c) c.uses.push(loc(f, u));
+      if (!n) continue;
+      if (u.via === "component") { const c = components.get(n); if (c) c.uses.push(loc(f, u)); } else { const c = collections.get(n); if (c) c.uses.push(loc(f, u)); }
     }
+    for (const b of f.blocks) { const c = components.get(b.name); if (c) c.uses.push(loc(f, b)); }
     for (const u of f.urls) {
       const n = payloadApi(u.value);
       const c = n && collections.get(n);
       if (c) c.uses.push(loc(f, u));
     }
   }
+  const compByLine = new Map(); // file:line -> the names of components defined there
+  for (const c of components.values()) for (const d of c.defs) { const k = d.file + ":" + d.line; (compByLine.get(k) || compByLine.set(k, []).get(k)).push(c.name); }
   routes.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
   const zones = new Map();
   for (const [name, l] of index.zoneLocs) zones.set(name, { name, decl: l, uses: [] });
@@ -524,9 +530,10 @@ function resolve(index) {
   const counts = { event: events.size, workflow: workflows.size, step: steps.size, hook: hooks.size, route: routes.length,
     key: keys.size, zone: zones.size, subscriber: subscribers.length, job: jobs.length, link: links.length,
     collection: [...collections.values()].filter((c) => c.defs.length && c.kind === "collection").length,
-    global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length };
+    global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length,
+    block: [...components.values()].filter((c) => c.defs.length).length };
   return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst,
-    collections };
+    collections, components, componentsByLine: compByLine };
 }
 
 module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones, payloadApi };

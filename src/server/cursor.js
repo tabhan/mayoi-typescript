@@ -33,7 +33,7 @@ function stringAt(strings, off) {
 
 // {kind, ...} for the Medusa name under pos, or null.
 //   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name, constLoc}, zone {name}, routeFile {route},
-//   collection {name}
+//   collection {name}, component {name}
 function targetAt(text, pos, file, R) {
   const starts = lineStarts(text);
   if (pos.line >= starts.length) return null;
@@ -57,6 +57,9 @@ function targetAt(text, pos, file, R) {
     if (/^[A-Za-z][\w-]*$/.test(v)) {
       const pc = R.collections.get(v);
       if (pc && pc.defs.length && /\b(?:collection|relationTo|slug|collections|globals)\s*:\s*(?:\[[^\]]*)?$/.test(before)) return { kind: "collection", name: v };
+      const cc = R.components.get(v);
+      if (cc && cc.defs.length && (/\btype\s*:\s*$/.test(before) && /\bprops\b/.test(code.slice(Math.max(0, s.start - 300), s.end + 300))
+        || /\bcomponents\s*:\s*\[[^\]]*$/.test(before))) return { kind: "component", name: v };
     }
     const eventCtx = /\b(?:eventName|event|name)\s*:\s*(?:\[[^\]]*)?$/.test(before) || /\.\s*(?:emit|subscribe)\s*\(\s*(?:\[\s*)?(?:\{\s*)?$/.test(before);
     if (/^[\w.:-]+$/.test(v)) {
@@ -78,6 +81,8 @@ function targetAt(text, pos, file, R) {
   const left = code.slice(Math.max(lineStart, a - 80), a), right = code.slice(b, b + 80);
   let m = /([A-Za-z_$][\w$]*)\s*\.\s*hooks\s*\.\s*$/.exec(left);
   if (m && /^\s*\(/.test(right)) return { kind: "hook", name: word, recv: m[1], decl: false, file };
+  const cn = R.componentsByLine.get(file + ":" + pos.line);
+  if (cn && cn.includes(word)) return { kind: "component", name: word };
   const obj = /([A-Za-z_$][\w$]*)\s*\.\s*$/.exec(left);
   const next = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(right);
   // resolve(CONST) and resolve(Consts.KEY): a constant that holds a container key
