@@ -1,7 +1,7 @@
 {
   "name": "tabhan-typescript",
   "displayName": "TypeScript & JavaScript (Medusa, Symfony, Oro, Playwright-BDD)",
-  "version": "0.2.0",
+  "version": "0.2.1-dev",
   "description": "TypeScript and JavaScript with typescript-language-server, module names followed through imports, Medusa v2, Payload, Puck, Symfony and Oro frontend names, and playwright-bdd steps with .feature files",
   "main": "plugin/main.ts",
   "activation": [
