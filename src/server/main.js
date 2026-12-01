@@ -201,7 +201,8 @@ function startIndex(rootUri, rootPath) {
 
 // How long a request waits for an index that is still building before it is answered without it (the proxy: with
 // the upstream server's answer alone).
-const INDEX_WAIT = { own: 1200, proxy: 700 };
+// Feature files have no upstream answer to fall back on, so they wait longer (still well under Mayoi's 5 s).
+const INDEX_WAIT = { own: 1200, proxy: 700, feature: 3000 };
 const delay = (ms, v) => new Promise((r) => { const t = setTimeout(() => r(v), ms); if (t.unref) t.unref(); });
 const proxied = mode === "typescript" && !!process.env.TABHAN_MEDUSA_UPSTREAM;
 
@@ -232,7 +233,7 @@ async function target(params) {
   if (lineLength(text, params.position.line) > MAX_LINE) return { t: null };
   if (!index.isReady) {
     if (proxied && !plausible(text, params.position, file)) return { t: null };
-    await Promise.race([index.build().catch(() => {}), delay(proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
+    await Promise.race([index.build().catch(() => {}), delay(/\.feature$/i.test(file || "") ? INDEX_WAIT.feature : proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
     if (!index.isReady) return { t: null };
   }
   const R = index.resolved();
