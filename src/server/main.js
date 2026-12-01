@@ -14,6 +14,7 @@ const { Index } = require("./index");
 const { targetAt, lexOf } = require("./cursor");
 const lookup = require("./lookup");
 const { items } = require("./items");
+const { diagnosticsFor } = require("./diagnostics");
 const { STEP_LINE } = require("./extract");
 const { MAX_LINE } = require("./files");
 
@@ -85,6 +86,47 @@ function writeSoon() {
   sideTimer = setTimeout(() => writeSide(false), 1000);
 }
 
+// ---- Diagnostics ----
+// Our warnings for the open files, published with the upstream server's own for the same file (Mayoi keeps one list per
+// server and file, so the two are sent as one). Off with TABHAN_MEDUSA_DIAGNOSTICS=0 (the plugin's setting).
+const wantDiagnostics = process.env.TABHAN_MEDUSA_DIAGNOSTICS !== "0";
+const upDiags = new Map(); // uri -> the upstream's last publishDiagnostics params
+const oursDiags = new Map(); // uri -> our diagnostics last published
+let diagTimer = null;
+function publishDiagnostics(uri) {
+  const up = upDiags.get(uri);
+  const params = Object.assign({}, up || {}, { uri, diagnostics: ((up && up.diagnostics) || []).concat(oursDiags.get(uri) || []) });
+  send({ method: "textDocument/publishDiagnostics", params });
+}
+function refreshDiagnostics() {
+  if (!wantDiagnostics || !index || !index.isReady) return;
+  const R = index.resolved();
+  for (const uri of docs.keys()) {
+    const file = toPath(uri);
+    if (!file || /\.feature$/i.test(file) || !index.isProjectFile(file)) continue;
+    let list = [];
+    try { list = diagnosticsFor(R, index, file); } catch (e) { log(String(e && e.stack || e)); }
+    const had = oursDiags.get(uri) || [];
+    if (JSON.stringify(had) === JSON.stringify(list)) continue;
+    if (list.length) oursDiags.set(uri, list); else oursDiags.delete(uri);
+    publishDiagnostics(uri);
+  }
+}
+function diagSoon() {
+  if (!wantDiagnostics) return;
+  clearTimeout(diagTimer);
+  diagTimer = setTimeout(refreshDiagnostics, 300);
+  if (diagTimer.unref) diagTimer.unref();
+}
+// The upstream's own diagnostics of a file: forwarded as they are, or with ours added.
+function fromUpstreamDiagnostics(params) {
+  if (!params || !params.uri) return false;
+  upDiags.set(params.uri, params);
+  if (!(oursDiags.get(params.uri) || []).length) return false;
+  publishDiagnostics(params.uri);
+  return true;
+}
+
 // Reading the files leaves garbage: collected in a pause between requests (node --expose-gc).
 function tidy() {
   if (typeof global.gc !== "function") return;
@@ -149,11 +191,11 @@ function startIndex(rootUri, rootPath) {
   if (index) return undefined;
   const t = Date.now();
   index = new Index(root, log);
-  index.onChange = writeSoon;
+  index.onChange = () => { writeSoon(); diagSoon(); };
   if (mode !== "index") watchStorage();
   return index.build().then((s) => {
     log("indexed " + JSON.stringify(s.counts) + " from " + s.packages + " package(s), " + s.projectFiles + " source and " + s.coreFiles + " framework files in " + (Date.now() - t) + " ms");
-    if (mode !== "index") { writeSoon(); setTimeout(tidy, 500).unref(); }
+    if (mode !== "index") { writeSoon(); diagSoon(); setTimeout(tidy, 500).unref(); }
   }, (e) => log("index failed: " + (e && e.stack || e)));
 }
 
@@ -204,7 +246,7 @@ const dirty = new Map();
 function trackDocument(m) {
   const p = m.params || {};
   const td = p.textDocument || {};
-  if (m.method === "textDocument/didOpen") { docs.set(td.uri, td.text); docInfo.set(td.uri, { languageId: td.languageId, version: td.version }); }
+  if (m.method === "textDocument/didOpen") { docs.set(td.uri, td.text); docInfo.set(td.uri, { languageId: td.languageId, version: td.version }); diagSoon(); }
   else if (m.method === "textDocument/didChange" && docs.has(td.uri)) {
     docs.set(td.uri, applyChanges(docs.get(td.uri), p.contentChanges));
     const file = toPath(td.uri);
@@ -212,7 +254,12 @@ function trackDocument(m) {
       clearTimeout(dirty.get(td.uri));
       dirty.set(td.uri, setTimeout(() => { dirty.delete(td.uri); if (docs.has(td.uri)) index.update(file, docs.get(td.uri)); }, 600));
     }
-  } else if (m.method === "textDocument/didClose") { docs.delete(td.uri); docInfo.delete(td.uri); }
+  } else if (m.method === "textDocument/didClose") {
+    docs.delete(td.uri);
+    docInfo.delete(td.uri);
+    if (oursDiags.delete(td.uri)) publishDiagnostics(td.uri);
+    upDiags.delete(td.uri);
+  }
   else return;
   if (docInfo.has(td.uri) && td.version !== undefined) docInfo.get(td.uri).version = td.version;
 }
@@ -360,6 +407,7 @@ function proxy() {
     child.stdin.on("error", (e) => log("cannot write to " + up.command + ": " + e.message));
     reader(child.stdout, (m, raw) => {
       if (child !== me) return;
+      if (m && m.method === "textDocument/publishDiagnostics" && wantDiagnostics && fromUpstreamDiagnostics(m.params)) return;
       if (m && m.id !== undefined && !m.method) {
         const k = key(m.id);
         if (swallow === k) { swallow = null; return; } // the answer to the initialize sent again

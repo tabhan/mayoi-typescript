@@ -77,6 +77,7 @@ function resolveMedusa(input, env, mode) {
   const args = ["--max-semi-space-size=4", "--expose-gc", file, mode, root];
   if (opt("autoExcludeCache", true)) addCacheExclude(root, storage);
   const launch = { command: process.execPath, args, env: { TABHAN_PLUGIN: PLUGIN_NAME } };
+  if (opt("diagnostics", true) === false) launch.env.TABHAN_MEDUSA_DIAGNOSTICS = "0";
   if (mode === "typescript") upstream(launch, opt, env);
   return launch;
 }

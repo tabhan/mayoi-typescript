@@ -4,7 +4,9 @@ A [Mayoi](https://github.com/sorrycc/Mayoi) plugin for [Medusa](https://medusajs
 TypeScript. It brings TypeScript and JavaScript language support through
 [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) and adds
 navigation between the names Medusa works with: events, workflow hooks, workflows and steps, API routes, container
-keys and admin widget zones.
+keys and admin widget zones. In a project that also uses Payload CMS, the Puck editor or playwright-bdd, it follows
+their names too: Payload collections and globals, Puck components and blocks, and Gherkin steps. A few warnings point
+out names that cannot be right.
 
 Everything is read from files: the plugin never runs `medusa`, your project's code or its `node_modules`, so it
 works in local folders and in SSH folders alike.
@@ -15,8 +17,10 @@ works in local folders and in SSH folders alike.
 mayoi plugin install tabhan/mayoi-medusa
 ```
 
-Then open a Medusa project. The plugin finds the packages that depend on `@medusajs/*` (in a pnpm or npm workspace:
-every such package) and indexes their `src/` folder, plus the framework's own code in `node_modules/@medusajs/*`.
+Then open a Medusa project. The plugin finds the packages that depend on `@medusajs/*`, `payload` or `@payloadcms/*`,
+`@puckeditor/*` or `@measured/puck`, `playwright-bdd` or `@cucumber/cucumber` (in a pnpm or npm workspace: every such
+package, and the workspace packages they depend on, where their constants live) and indexes their `src/` folder (and
+the `.feature` files of a package with playwright-bdd), plus the framework's own code in `node_modules/@medusajs/*`.
 
 **Turn off Mayoi's built-in TypeScript plugin.** Mayoi runs one language server per language and uses the first
 enabled plugin that lists the language; built-in plugins come first. The built-in `typescript-language-server`
@@ -154,6 +158,23 @@ cucumber expression: `{word}`, `{int}`, `{float}`, `{string}`, `{}`, `(optional)
 - On the string or regular expression of a definition: **Find References** and hover list the feature lines that use it.
 - **Find References** on a feature line lists the lines that share its definition.
 
+### Warnings
+
+The plugin warns (as warnings, shown with the other diagnostics, prefixed `Medusa:`) in open files about:
+
+- a subscriber `event` that no constant declares and nothing emits (names shaped like the framework's own
+  `<module>.<entity>.<action>` are left alone; in a framework namespace such as `product.` only a near miss of a known
+  event is warned about, with a "did you mean");
+- a widget `zone` that is not in the admin's list of zones;
+- `someWorkflow.hooks.name(...)` when that workflow (found by the variable name, which the file imports) has hooks and
+  none of that name;
+- a URL string under `/store/` or `/admin/` that matches no route, only as the first argument of `fetch`, `get`,
+  `post`, ... or as a `matcher` in a package that depends on Medusa.
+
+When the index cannot be sure (a name from a variable, a workflow under an alias, no framework routes installed) there
+is no warning. The `diagnostics` setting turns them off. They are added to typescript-language-server's own
+diagnostics of the same file.
+
 ### Go to Medusa Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
@@ -193,6 +214,8 @@ server running, the command builds the index itself and says so in the plugin lo
 - **Steps**: a step defined through a helper that is not named `Given`, `When`, `Then` or `Step`, or in a file that is
   neither `*.steps.ts` nor under a `steps/` folder, is not found; custom parameter types match any text. Features
   that are not under a package with `playwright-bdd` or `@cucumber/cucumber` are not read.
+- **Warnings** are limited on purpose (see Warnings); a missing warning is not proof that the name is right. Changing
+  the `diagnostics` setting takes effect when the language server restarts.
 - Mayoi runs one server per language, so a project with `.ts`, `.js` and `.tsx` files starts up to three servers,
   each building its own index (about a second on a large monorepo).
 - Windows local folders use `localResolve`, which is written for them but has not been tried on a real Windows host.
@@ -208,6 +231,7 @@ Set these under `plugins.tabhan-medusa` in settings.json, or on the Plugins page
 | `tsserverPath` | empty | The `tsserver.js` of a TypeScript 5 or 6, when the project has none in `node_modules` and none is installed next to typescript-language-server |
 | `storagePath` | `.mayoi/tabhan-medusa` | Where the index files and the server's script go, relative to the project |
 | `autoExcludeCache` | `true` | Add the storage folder to `.git/info/exclude`, so Git ignores it |
+| `diagnostics` | `true` | The warnings listed under Warnings. Applies when the language server starts |
 
 ## Development
 

@@ -10,7 +10,7 @@ never copy code from the user's private Medusa notes (only ideas about where Med
 Fixtures are synthetic; `test/manifest.test.mjs` fails when a name listed in the env var `TABHAN_PRIVATE_NAMES`
 (comma-separated; set it in your shell, never in the repo) shows up.
 
-## Scope (first release, decided 2026-12-01)
+## Scope (first release, decided 2026-12-01; phase 2 added the same day)
 
 One language server, `tabhan-medusa.typescript`, for `typescript`, `javascript` and `react`: a proxy that forwards
 everything to typescript-language-server and answers definition, hover and references itself when the cursor is on a
@@ -20,6 +20,9 @@ Done: events (constants, strings, emitters, subscribers, framework builders), wo
 API routes (file convention, URL strings, middleware matchers, route-file hover), container keys, admin widget
 zones, the **Go to Medusa Definition** search box (types, then items), **Rebuild Index**, **Install Missing Language
 Servers**.
+
+Phase 2 (on `develop`): Payload collections and globals, Puck components and blocks, playwright-bdd steps with
+`.feature` files, four kinds of warning (diagnostics), container keys kept in constants through imports.
 
 Left out on purpose (README Limitations): names built at runtime, following imports other than those of constants, plugin packages in
 `node_modules` other than `@medusajs/*`, core `middlewares` matchers, regex matchers, `[...slug]` matching, links and
@@ -70,6 +73,12 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   we do not answer). `steps.js` turns cucumber expressions into regexes (prefix check first), matching ignores the
   keyword and treats `<x>` of outlines as `"x"`, `1` or `x`. Feature files are read only under packages with a bdd
   dependency. The search type of steps is `testStep` ("Test steps"), because `step` is the workflow step.
+- **Diagnostics** (`diagnostics.js`, from the index only): Mayoi keeps ONE list per server and file
+  (`setDiagnosticList(owner, path, ...)`, the source label is that of the first item), so the proxy keeps the
+  upstream's last `publishDiagnostics` per uri and publishes the merged list whenever either changes; messages start
+  with `Medusa: `. Open project files only, 300 ms after the index changed. Setting `diagnostics` is handed to the
+  server as `TABHAN_MEDUSA_DIAGNOSTICS=0` by the resolver. Guards against noise are listed in README Warnings; the
+  event check skips framework-shaped names and, in a framework namespace, warns only on a near miss (edit distance 2).
 - **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
   workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
   name (as before, except that a bare lower-case `resolve(name)` needs an own or imported constant).
@@ -116,9 +125,13 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
 
 ## Testing
 
+- Run the tests with `TABHAN_PRIVATE_NAMES=<names of the test project> npm test`; the stdio tests of each phase-2 feature
+  (`payload`, `puck`, `steps`, `diagnostics`, `consts`) run the server on its own and in front of
+  typescript-language-server (`test/servers.mjs`).
 - Automated: `npm test` (`node --test`): manifest and generated-file checks, unit tests of the lexer, extraction,
   index and route matching, the real server over stdio with a plain client against `test/fixtures/medusa` (a
-  synthetic pnpm workspace with compiled framework files in `node_modules`), on its own and, when
+  synthetic pnpm workspace with compiled framework files in `node_modules`, plus a Payload app, a Puck app, a
+  playwright-bdd package with features and a shared constants package), on its own and, when
   typescript-language-server is installed, in front of it, plus the proxy with a fake upstream, the commands against a
   stand-in for Mayoi (`test/mayoi.mjs`) and the resolver.
 - Manual: after pushing, give the user a numbered editor checklist with expected results; the user tests on the real

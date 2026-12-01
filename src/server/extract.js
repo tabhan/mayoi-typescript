@@ -19,7 +19,7 @@ function blank(ctx) {
   return {
     file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
     subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
-    imports: {}, payloadDefs: [], payloadUses: [], components: [], blocks: [], stepDefs: [], featureSteps: [],
+    imports: {}, widget: false, payloadDefs: [], payloadUses: [], components: [], blocks: [], stepDefs: [], featureSteps: [],
   };
 }
 
@@ -330,6 +330,7 @@ function extract(text, ctx) {
   }
 
   // ---- admin widgets, middlewares, URLs, plain strings ----
+  f.widget = ctx.project && code.includes("defineWidgetConfig");
   if (ctx.project && code.includes("zone")) {
     const re = /\bzone\s*:\s*/g;
     let m;
@@ -359,7 +360,8 @@ function extract(text, ctx) {
         const before = code.slice(Math.max(0, s.start - 24), s.start);
         if (/(?:from|import|require\s*\()\s*\(?\s*$/.test(before)) continue;
         const matcher = isMw && /\bmatcher\s*:\s*$/.test(before);
-        f.urls.push({ value: v, template: s.quote === "`", matcher, line: p.line, character: p.character, length: v.length });
+        const fetch = !matcher && /(?:fetch|get|post|put|patch|delete|request|head)\s*(?:<[^()=;]*>)?\(\s*$/i.test(before);
+        f.urls.push({ value: v, template: s.quote === "`", matcher, fetch, line: p.line, character: p.character, length: v.length });
       } else if (s.quote !== "`" && ID_STRING.test(v)) {
         f.strs.push({ value: v, line: p.line, character: p.character, length: v.length });
       }

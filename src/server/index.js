@@ -462,6 +462,7 @@ function resolve(index) {
   const collections = new Map(), components = new Map(), stepDefs = [], featureSteps = [];
   const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
   const comp = (name) => components.get(name) || components.set(name, { name, defs: [], uses: [] }).get(name);
+  const unresolved = { emits: 0 };
   for (const f of index.facts.values()) {
     for (const w of f.workflows) {
       const id = val(w.id, f.file);
@@ -476,7 +477,7 @@ function resolve(index) {
       add(hooks, h.name, loc(f, h, { name: h.name, owner: h.owner, workflowId: w ? val(w.id, f.file) : null }));
     }
     for (const h of f.handlers) add(handlers, h.name, loc(f, h, { recv: h.recv, name: h.name }));
-    for (const e of f.emits) { const n = val(e, f.file); if (n) ev(n).emits.push(loc(f, e)); }
+    for (const e of f.emits) { const n = val(e, f.file); if (n) ev(n).emits.push(loc(f, e)); else unresolved.emits++; }
     const subEvents = [];
     for (const e of f.subs) { const n = val(e, f.file); if (n) { ev(n).subs.push(loc(f, e)); subEvents.push(n); } }
     if (f.subscriber) subscribers.push(loc(f, f.subscriber, { events: subEvents }));
@@ -548,7 +549,7 @@ function resolve(index) {
     global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length,
     block: [...components.values()].filter((c) => c.defs.length).length, testStep: stepDefs.length, featureStep: featureSteps.length };
   return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst,
-    collections, components, stepDefs, featureSteps, stepDefsByLine: byLine, componentsByLine: compByLine };
+    collections, components, stepDefs, featureSteps, val, stepDefsByLine: byLine, componentsByLine: compByLine, unresolved };
 }
 
 module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones, payloadApi };
