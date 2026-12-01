@@ -331,7 +331,13 @@ async function ours(m) {
       return { id: m.id, result: Object.assign({}, res, { contents: { kind: "markdown", value } }) };
     } };
   }
-  const extra = asLocations(lookup.references(R, t));
+  // Routes and keys need no index for definitions, but their references list the call sites the index holds.
+  let RR = R;
+  if (!RR && (t.kind === "route" || t.kind === "trans")) {
+    if (!index.isReady) await Promise.race([index.build().catch(() => {}), delay(proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
+    RR = index.isReady ? index.resolved() : null;
+  }
+  const extra = asLocations(lookup.references(RR, t, ctx));
   if (!extra.length) return null;
   const key = (l) => l.uri + ":" + l.range.start.line + ":" + l.range.start.character;
   return { result: extra, join: (r) => {

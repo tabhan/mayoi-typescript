@@ -87,9 +87,11 @@ class Framework {
       for (const f of Array.isArray(data) ? data : []) {
         if (!Array.isArray(f) || typeof f[0] !== "string" || !Array.isArray(f[3])) continue;
         const file = this.abs(f[0]);
-        for (const [key, line, value] of f[3]) {
+        for (const e of f[3]) {
+          if (!Array.isArray(e) || typeof e[0] !== "string" || !e[0]) continue;
+          const [key, line, value] = e;
           const list = trans.get(key) || trans.set(key, []).get(key);
-          list.push({ file, locale: f[1], domain: f[2], line: line | 0, value: value || "" });
+          list.push({ file, locale: f[1], domain: f[2], line: line | 0, value: typeof value === "string" ? value : "" });
         }
       }
       return trans;

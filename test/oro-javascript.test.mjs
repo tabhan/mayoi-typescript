@@ -7,6 +7,7 @@ import { rmSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureCopy, runServerResolver, tempDir } from "./helpers.mjs";
 import { Client, places } from "./client.mjs";
+import { refs } from "./servers.mjs";
 
 const PUB = "src/Acme/ThemeBundle/Resources/public";
 const VIEW = PUB + "/js/app/views/banner-view.js";
@@ -98,6 +99,56 @@ test("__('key') and _.__('key'): the definitions of JavaScript's domains, Englis
   const h = await c.request("textDocument/hover", c.at(VIEW, "'acme.trans.shared.title'", 3));
   assert.equal(h.contents.value, "**translation** `acme.trans.shared.title`\n- `en` jsmessages: “JS title” — `" + JS + ":4`\n"
     + "- `en` validators: “Validator title” — `" + VAL + ":6`\n- `fr` jsmessages: “Titre JS” — `" + FR + ":4`");
+});
+
+const FOOT = PUB + "/js/app/views/banner-footer.js";
+const SHOP = "src/Acme/ShopBundle/Controller/ShopController.php:10";
+
+test("Find References on a route or key: the definitions and every JavaScript use the index sees", async () => {
+  c.open(FOOT, "javascript");
+  // From the string of a call, in the file that has it and in the other.
+  assert.deepEqual(await refs(c, VIEW, "'acme_shop_list'", 3), [SHOP, FOOT + ":5", VIEW + ":10"], "the definition, then the uses by file (not other.generate)");
+  assert.deepEqual(await refs(c, FOOT, '"acme_shop_list"', 3), [SHOP, FOOT + ":5", VIEW + ":10"]);
+  assert.deepEqual(await refs(c, VIEW, "'acme_missing'", 3), [FOOT + ":7", VIEW + ":15"], "no definition: the uses");
+  assert.deepEqual(await refs(c, VIEW, "__('acme.trans.js.hello')", 6), [JS + ":3", FOOT + ":7", VIEW + ":12"], "_.__ and __, definitions of JS domains");
+  assert.deepEqual(await refs(c, VIEW, "'acme.trans.shared.title'", 3), [JS + ":4", VAL + ":6", FR + ":4", FOOT + ":6", VIEW + ":11"]);
+  assert.deepEqual(await refs(c, VIEW, "plain: 'acme.trans.js.hello'", 10), [], "a plain string is no use");
+  assert.deepEqual(await refs(none, VIEW, "'acme_shop_list'", 3), [FOOT + ":5", VIEW + ":10"], "without routes.json: the uses only");
+  assert.deepEqual(await refs(plain, VIEW, "'acme_shop_list'", 3), [], "no composer.json: none of it");
+});
+
+test("a call site typed in a new file appears (600 ms after the typing stops) and goes with the file's text", async () => {
+  const NEWV = PUB + "/js/app/views/edited.js";
+  writeFileSync(join(root, NEWV), "export default {};\n");
+  c.open(NEWV, "javascript");
+  const edit = (text) => c.send({ method: "textDocument/didChange", params: { textDocument: { uri: c.uri(NEWV), version: 2 }, contentChanges: [{ text }] } });
+  edit("export default { u: routing.generate('acme_shop_list') };\n");
+  let got = [];
+  for (let i = 0; i < 30 && !got.includes(NEWV + ":1"); i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    got = await refs(c, VIEW, "'acme_shop_list'", 3);
+  }
+  assert.ok(got.includes(NEWV + ":1"), got.join());
+  edit("export default {};\n");
+  for (let i = 0; i < 30 && got.includes(NEWV + ":1"); i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    got = await refs(c, VIEW, "'acme_shop_list'", 3);
+  }
+  assert.ok(!got.includes(NEWV + ":1"));
+});
+
+test("malformed translations.json entries are skipped, the good ones still count", async () => {
+  const d2 = tempDir("tabhan-fw-bad-");
+  writeFileSync(join(d2, "translations.json"), JSON.stringify([
+    null, "x", [JS, "en", "jsmessages", null],
+    [JS, "en", "jsmessages", [null, [null, 1, "a"], ["", 2, "b"], 7, ["acme.trans.js.hello", 2, "Hello"], ["acme.trans.bad.value", 3, null]]]]));
+  const bad = launch(d2);
+  try {
+    await bad.initialize();
+    bad.open(VIEW, "javascript");
+    assert.deepEqual(await def(bad, VIEW, "__('acme.trans.js.hello')", 6), [JS + ":3"]);
+    assert.deepEqual(await refs(bad, VIEW, "__('acme.trans.js.hello')", 6), [JS + ":3", FOOT + ":7", VIEW + ":12"]);
+  } finally { bad.kill(); }
 });
 
 test("a project without composer.json gets none of it", async () => {

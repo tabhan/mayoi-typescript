@@ -13,6 +13,9 @@ const FEATURE = /\.feature$/;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".medusa", "dist", "build", ".next", "coverage", ".turbo", ".mayoi"]);
 const ACTIONS = ["created", "updated", "deleted", "restored", "attached", "detached"];
 const DISK = Symbol("disk");
+// JavaScript of a Symfony/Oro project whose routing.generate() and __() calls are indexed: bundles' public folders and assets/.
+const SITE_PATH = /(?:^|[\\/])Resources[\\/]public[\\/]|^assets[\\/]/;
+const SITE_SKIP = new Set(["node_modules", "vendor", "var", "dist", "build", "coverage"]);
 const CORE_WALK = new Set(["core-flows", "medusa", "utils"]);
 
 const snake = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
@@ -216,6 +219,7 @@ class Index {
     this.bdd = new bdd.Found(root); // the e2e folders and playwright config globs of any project (bdd.js)
     // The packages found before the first build: whether the index may hold names for a file at all.
     try { this.hasPackages = discover(root).length > 0; } catch (e) { this.hasPackages = false; }
+    this.composer = fs.existsSync(path.join(root, "composer.json")); // a Symfony/Oro project: its JavaScript call sites are indexed
     this.pkgDirs = new Map(); // package name -> folder
     this.zoneFile = null;
     this.zoneLocs = new Map(); // zone name -> {file, line, character, length}
@@ -240,8 +244,37 @@ class Index {
       return (bddDirs || this.bddDirs).some((d) => file.startsWith(d + path.sep)) || own.own(file) ? { file, project: true, core: false, feature: true } : null;
     }
     const dir = (srcDirs || this.srcDirs).find((d) => file.startsWith(d + path.sep));
-    if (!dir) return own.own(file) ? { file, project: true, core: false, steps: true, route: null } : null;
+    if (!dir) {
+      if (own.own(file)) return { file, project: true, core: false, steps: true, route: null };
+      return this.isSite(file) ? { file, project: true, core: false, sites: true } : null;
+    }
     return { file, project: true, core: false, route: routeUrl(path.join(dir, "api"), file) };
+  }
+
+  // A JavaScript or TypeScript file of a Symfony/Oro project (composer.json) in a bundle's public folder or assets/.
+  isSite(file) {
+    if (!this.composer || !SOURCE.test(file) || /\.d\.[cm]?ts$/.test(file)) return false;
+    const r = path.relative(this.root, file);
+    if (r.startsWith("..") || path.isAbsolute(r) || r.split(path.sep).some((x) => SITE_SKIP.has(x)) || r.startsWith("public" + path.sep)) return false;
+    return SITE_PATH.test(r);
+  }
+
+  // The files of isSite below the root, found without entering vendor, node_modules, var or the public folder.
+  async siteFiles(pace) {
+    const out = [];
+    const stack = [this.root];
+    while (stack.length) {
+      const d = stack.pop();
+      let ents;
+      try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch (e) { continue; }
+      for (const e of ents) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { if (!SITE_SKIP.has(e.name) && !e.name.startsWith(".") && p !== path.join(this.root, "public")) stack.push(p); }
+        else if (e.isFile() && this.isSite(p)) out.push(p);
+      }
+      await pace();
+    }
+    return out;
   }
 
   // Builds the index from nothing: answers when done; callers during a build share it.
@@ -282,6 +315,11 @@ class Index {
     // The e2e folders and configured globs (Oro and Symfony layouts), where the files are not in a package above.
     const have = new Set(jobs.map((j) => j.file));
     for (const f of [...found.files].sort()) if (!have.has(f)) jobs.push({ file: f, ctx: ctxFor(f) });
+    this.composer = fs.existsSync(path.join(root, "composer.json"));
+    if (this.composer) {
+      const have2 = new Set(jobs.map((j) => j.file));
+      for (const f of await this.siteFiles(pace)) if (!have2.has(f)) jobs.push({ file: f, ctx: this.ctxFor(f, srcDirs, bddDirs, found), need: /generate\(|__\(/ });
+    }
     const nProject = jobs.length;
     let zoneFile = null;
     for (const c of core) {
@@ -477,7 +515,7 @@ function resolve(index) {
   const workflows = new Map(), steps = new Map(), hooks = new Map(), handlers = new Map(), keys = new Map();
   const add = (map, k, v) => { (map.get(k) || map.set(k, []).get(k)).push(v); };
   const keyOf = (name) => keys.get(name) || keys.set(name, { name, modules: [], registers: [], consts: [], uses: [] }).get(name);
-  const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map();
+  const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map(), fwUses = new Map();
   const collections = new Map(), components = new Map(), stepDefs = [], featureSteps = [];
   const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
   const comp = (name) => components.get(name) || components.set(name, { name, defs: [], uses: [] }).get(name);
@@ -519,6 +557,7 @@ function resolve(index) {
     for (const z of f.zones) add(widgets, z.lit, loc(f, z));
     for (const u of f.urls) urls.push(loc(f, u, { value: u.value, matcher: u.matcher }));
     for (const s of f.strs) add(strs, s.value, loc(f, s));
+    for (const u of f.fwUses) add(fwUses, u.kind + ":" + u.name, loc(f, u));
     for (const d of f.payloadDefs) {
       const slug = val(d.slug, f.file);
       if (!slug) continue;
@@ -567,7 +606,7 @@ function resolve(index) {
     collection: [...collections.values()].filter((c) => c.defs.length && c.kind === "collection").length,
     global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length,
     block: [...components.values()].filter((c) => c.defs.length).length, testStep: stepDefs.length, featureStep: featureSteps.length };
-  return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst,
+  return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, fwUses, counts, lookupConst,
     collections, components, stepDefs, featureSteps, val, stepDefsByLine: byLine, componentsByLine: compByLine, unresolved };
 }
 

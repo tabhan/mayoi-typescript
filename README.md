@@ -212,6 +212,12 @@ the files are read at most once a second and again when they change. Nothing of 
 - `__('translation.key')` and `_.__('translation.key')`: **Go to Definition** opens the key in the translation files,
   English first, and hover lists the texts. Only the translation domains Oro exposes to JavaScript
   (`jsmessages`, `validators`, ... from `js.json`) count; a key none of them has falls back to every domain (`translations.json`).
+- **Find References** on the route or key string of those calls lists the definition (the route's declaration, the
+  key in the translation files) and every `routing.generate('x')`, `__('x')` and `_.__('x')` in the JavaScript and
+  TypeScript files under the bundles' `Resources/public` folders and `assets/` (read once when the index builds, kept
+  up to date as you edit and save; `vendor/` and `node_modules` are not read). Uses in PHP, YAML and Twig are not
+  visible here: run Find References on the route or key in that file (tabhan-oro) and it lists every use, JavaScript
+  included.
 - **Oro module names** (`oroui/js/app`, `acme-slider`, `tpl-loader!acmetheme/templates/x.html`) resolve as Oro's
   webpack config does: aliases of `jsmodules.yml` (exact and prefix), then the bundle's `Resources/public` folder,
   then `public/bundles`, then `node_modules` (`js.json`). Without `js.json` (tabhan-oro older than 0.2.0, or no index
@@ -275,6 +281,9 @@ server running, the command builds the index itself and says so in the plugin lo
   types match any text. Features outside a package with `playwright-bdd` or `@cucumber/cucumber`, an `e2e` folder and
   the config's globs are not read; globs built at runtime in the config are not seen.
 - **Symfony and Oro names** depend on the files of tabhan-oro or tabhan-symfony; a name they do not list is not found.
+  Find References on a route or translation key lists the definition and the JavaScript uses only (those in
+  `Resources/public` and `assets/`, not `vendor/`); for the PHP, YAML and Twig uses, use Find References in such a
+  file (tabhan-oro), which lists every use including JavaScript.
   Module names that a bundler resolves in ways other than Oro's webpack config (TypeScript `paths`, `exports` maps)
   are left to typescript-language-server.
 - **Warnings** are limited on purpose (see Warnings); a missing warning is not proof that the name is right. Changing

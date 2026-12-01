@@ -3,6 +3,7 @@
 "use strict";
 const { lex, bare, matchClose, container, directProps } = require("./lex");
 const { lineStarts, positionAt } = require("./text");
+const { stringTarget } = require("./framework");
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const ID = "[A-Za-z_$][\\w$]*";
@@ -18,7 +19,7 @@ const OWNER = new RegExp("(?:(?:const|let|var)\\s+(" + ID + ")(?:\\s*:[^=]*)?|ex
 function blank(ctx) {
   return {
     file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
-    subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
+    subscriber: null, job: null, links: [], fwUses: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
     imports: {}, widget: false, payloadDefs: [], payloadUses: [], components: [], blocks: [], stepDefs: [], featureSteps: [],
   };
 }
@@ -48,8 +49,26 @@ function extractFeature(text, ctx) {
   return f;
 }
 
+// The routing.generate('name') and __('key') strings of a Symfony/Oro JavaScript file: {kind, name, line, character, length}.
+// Gated by a cheap text test; only these facts are kept (the file is not a Medusa source).
+function extractSites(text, ctx) {
+  const f = blank(ctx);
+  if (!text.includes("generate(") && !text.includes("__(")) return f;
+  const { code, strings } = lex(text);
+  const starts = lineStarts(text);
+  for (const s of strings) {
+    if (!s.value || s.value.length > 200 || s.value.includes("${")) continue;
+    const t = stringTarget(code.slice(Math.max(0, s.start - 60), s.start), s.value);
+    if (!t) continue;
+    const p = positionAt(starts, s.start + 1);
+    f.fwUses.push({ kind: t.kind, name: t.name, line: p.line, character: p.character, length: s.value.length });
+  }
+  return f;
+}
+
 function extract(text, ctx) {
   if (ctx.feature) return extractFeature(text, ctx);
+  if (ctx.sites) return extractSites(text, ctx);
   const { code, strings } = lex(text);
   const starts = lineStarts(text);
   const at = (off) => positionAt(starts, off);

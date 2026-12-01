@@ -76,8 +76,16 @@ function definitions(R, t, ctx) {
   }
 }
 
-function references(R, t) {
+// References of a route or translation key: its definitions, then the JavaScript strings of the index that use it.
+function frameworkRefs(R, t, ctx) {
+  const defs = definitions(R, t, ctx);
+  const uses = R ? R.fwUses.get(t.kind + ":" + t.name) || [] : [];
+  return uniq(defs.concat(uses.map(loc)));
+}
+
+function references(R, t, ctx) {
   switch (t.kind) {
+    case "route": case "trans": return frameworkRefs(R, t, ctx);
     case "event": {
       const e = R.events.get(t.name);
       if (!e) return [];
