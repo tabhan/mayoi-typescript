@@ -1,7 +1,7 @@
 {
   "name": "tabhan-medusa",
   "displayName": "Medusa (TypeScript, Medusa v2)",
-  "version": "0.1.1",
+  "version": "0.1.2-dev",
   "description": "TypeScript support with typescript-language-server plus Medusa v2 navigation: events, workflow hooks, workflows and steps, API routes, container keys and admin widget zones, plus Payload collections, Puck blocks, test steps and warnings",
   "main": "plugin/main.ts",
   "activation": [
