@@ -1,9 +1,15 @@
 # mayoi-typescript
 
-Mayoi plugin `tabhan-typescript` for Medusa v2 projects written in TypeScript. A standalone repo (not a fork of
-tabhan-php, tabhan-symfony or tabhan-oro: there is no PHP and no Intelephense here); it copies only the
-infrastructure it needs from them: launcher, programs and install prompt, proxy in front of
-typescript-language-server, Rebuild Index trigger, pick helpers, node runner, build script and test client.
+Mayoi plugin `tabhan-typescript` (renamed from `tabhan-medusa` / mayoi-medusa on 2026-12-01): THE plugin that owns
+`typescript`, `javascript`, `react` and `gherkin`. Mayoi runs one language server per language (the first enabled
+plugin by name, `cmd/mayoi/lsp.go` `serverContrib`) and plugins cannot be enabled per folder, so one plugin serves all
+of them and turns framework **packs** on per folder by detection: generic (always: proxy to
+typescript-language-server, diagnostics merge, Node module names and import following, ported from tabhan-symfony),
+medusa (existing detection), bdd (playwright-bdd / cucumber packages, `e2e` folders, `defineBddConfig` globs) and
+Symfony/Oro JS (a `composer.json`). tabhan-symfony (from 0.4.0) and tabhan-oro (from 0.2.0) no longer list
+`javascript`. A standalone repo (not a fork of tabhan-php, tabhan-symfony or tabhan-oro: there is no PHP and no
+Intelephense here); it copies only the infrastructure it needs from them: launcher, programs and install prompt, proxy
+in front of typescript-language-server, Rebuild Index trigger, pick helpers, node runner, build script and test client.
 
 This repo is public. **Never put the names, hosts, data or private package names of the test project in it**, and
 never copy code from the user's private Medusa notes (only ideas about where Medusa defines things were taken).
@@ -28,6 +34,38 @@ Left out on purpose (README Limitations): names built at runtime, following impo
 `node_modules` other than `@medusajs/*`, core `middlewares` matchers, regex matchers, `[...slug]` matching, links and
 jobs as cursor targets (search box only), the dashboard's injection point of a zone (not reliably findable: the
 definition is the zone list of `@medusajs/admin-shared`), completion.
+
+## Packs added in 0.2.0 (decided 2026-12-01)
+
+- **Generic JS** (`js.js`, `jsnav.js`, targets in `cursor.js`): `stringTargetAt` (module-name strings, `routing.generate`,
+  `__()`: need no index, answered at once) and `importTargetAt` (an identifier an import gave; tried after the Medusa
+  targets). In the proxy a Node-rules module name and an imported name are `upstreamFirst`: the upstream's answer wins,
+  ours only when it is empty (imported name: or stops on the import statement's lines); Oro-rule module names, routes
+  and translations stand alone. Hover: module name = upstream then ours; imported name = ours only when the upstream
+  has none; others ours first.
+- **Symfony/Oro JS** (`framework.js`): never parses PHP. Reads `routes.json`, `translations.json` and `js.json` from
+  `<root>/.mayoi/tabhan-oro/`, else `<root>/.mayoi/tabhan-symfony/` (per file, first folder that has it), stat'ed at
+  most once a second, read again when mtime or size changed, a file that went is no data; on only while the root has a
+  `composer.json`. `TABHAN_TS_FRAMEWORK_DIR` replaces the folders (tests and trials). `js.json` contract (the other
+  plugins write it, their CLAUDE.md "Files other plugins read"): `{"v":1,"bundles":{short: absolute dir},
+  "publicDir": abs|null, "aliases":[{name, target, prefix, file, line}], "jsDomains":[...]}`; `bundles` keys are
+  `bundleName.toLowerCase().replace(/bundle$/, "")`; `<short>/<rest>` is `<dir>/Resources/public/<rest>` with suffixes
+  `["", ".js", ".ts", "/index.js"]`, then `<publicDir or root/public>/bundles/<short>/<rest>`; `name` has no `$`,
+  `prefix = !exact`; both kinds apply to the exact name unless target equals name, prefixes also to `name/rest`
+  (longest first), re-resolved up to 5 times, after dropping a loader prefix (`text!`) and a trailing `$`. Empty
+  `jsDomains` means every domain; with no js.json the default is `jsmessages`, `validators`. Never write to those
+  folders.
+- **BDD discovery** (`bdd.js`, joined to the index jobs in `Index._build`): features and steps below any `e2e` folder
+  (case-insensitive) outside node_modules, vendor, var, public/bundles and hidden folders, plus the plain-string
+  globs of `defineBddConfig({features, steps})` (also inside helper calls; tried from the config's folder and the
+  project root). `Found.own(file)` is the path test for live updates (`ctxFor`); `ctx.steps` makes any script of those
+  places a steps file. Medusa diagnostics still only run for files in Medusa packages. The Oro stash in mayoi-oro
+  (read only) was the model; its regex-prefix and lexer fixes were already here, plus the template-expression regex
+  fix in `lex.js`.
+- Keybindings: Mayoi gives a plugin's key to the first enabled plugin by name when no Mayoi command or keybindings.json
+  entry has it (`cmd/mayoi/plugins.go`, `taken`); a duplicate is skipped silently. tabhan-oro and tabhan-symfony
+  also bind Ctrl+; / Ctrl+Shift+; and sort first, so each command here lists a second key (Ctrl+Alt+; and
+  Ctrl+Alt+Shift+;) that applies when the first is taken.
 
 ## Decisions
 
@@ -107,8 +145,8 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
 - Mayoi picks the FIRST enabled plugin whose server lists a language (`cmd/mayoi/lsp.go` `serverContrib`; the plugins
   come bundled first, then by name). The built-in `typescript-language-server` plugin claims the same three
   languages but is `"enabled": false` by default, so tabhan-typescript wins unless the user turned it on (README says to
-  turn it off). tabhan-symfony and tabhan-oro claim `javascript`; `tabhan-typescript` sorts before them, so do not
-  install them together.
+  turn it off). Versions of tabhan-symfony before 0.4.0 and tabhan-oro before 0.2.0 also claim `javascript` and sort
+  before this plugin: they take it from them.
 - Commits: one imperative subject of 72 characters or fewer, detail in a short body; end with the
   `Co-Authored-By` line the session's instructions give.
 - After changing anything under `src/` (the server, the resolver, `launch.sh`) or `plugin.json`, run
