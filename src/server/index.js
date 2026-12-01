@@ -1,0 +1,431 @@
+// The Medusa index: what the project's source (every workspace package that depends on @medusajs) and the
+// framework's own compiled code in node_modules say about events, workflows, hooks, routes, container keys
+// and admin widget zones. Built from files only; nothing of the project is run.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { each, pacer, readStat, readText } = require("./files");
+const { extract } = require("./extract");
+
+const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+const SKIP_DIRS = new Set(["node_modules", ".git", ".medusa", "dist", "build", ".next", "coverage", ".turbo", ".mayoi"]);
+const ACTIONS = ["created", "updated", "deleted", "restored", "attached", "detached"];
+const DISK = Symbol("disk");
+const CORE_WALK = new Set(["core-flows", "medusa", "utils"]);
+
+const snake = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+const kebab = (s) => snake(s).toLowerCase().replace(/_/g, "-");
+
+// ---- Workspace discovery ----
+
+function readJson(file) {
+  const t = readText(file);
+  if (t === null) return null;
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+
+// The package globs of a pnpm-workspace.yaml (a list under "packages:"), without a YAML parser.
+function pnpmGlobs(text) {
+  const out = [];
+  let inPackages = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^packages\s*:/.test(line)) { inPackages = true; continue; }
+    if (inPackages) {
+      const m = /^\s*-\s*["']?([^"'#\s]+)["']?/.exec(line);
+      if (m) out.push(m[1]);
+      else if (/^\S/.test(line) && line.trim()) inPackages = false;
+    }
+  }
+  return out;
+}
+
+// Folders of root that a glob (with * and ** segments) names.
+function expand(root, glob) {
+  const segs = glob.replace(/^\.\//, "").replace(/\/+$/, "").split("/");
+  let dirs = [root];
+  for (const seg of segs) {
+    const next = [];
+    for (const d of dirs) {
+      if (seg === "**") {
+        const walk = (x, depth) => {
+          next.push(x);
+          if (depth >= 4) return;
+          for (const e of subdirs(x)) walk(path.join(x, e), depth + 1);
+        };
+        walk(d, 0);
+      } else if (seg.includes("*")) {
+        const re = new RegExp("^" + seg.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+        for (const e of subdirs(d)) if (re.test(e)) next.push(path.join(d, e));
+      } else {
+        next.push(path.join(d, seg));
+      }
+    }
+    dirs = next;
+  }
+  return dirs;
+}
+function subdirs(d) {
+  try {
+    return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !SKIP_DIRS.has(e.name) && !e.name.startsWith(".")).map((e) => e.name);
+  } catch (e) { return []; }
+}
+
+const dependsOnMedusa = (j) => !!j && ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+  .some((k) => j[k] && Object.keys(j[k]).some((n) => n.startsWith("@medusajs/")));
+
+// The packages of the project with Medusa code: [{dir, src}] (src: its source folder, when it has one).
+function discover(root) {
+  const candidates = new Set([root]);
+  const ws = readText(path.join(root, "pnpm-workspace.yaml"));
+  let globs = ws ? pnpmGlobs(ws) : [];
+  const rootJson = readJson(path.join(root, "package.json"));
+  if (rootJson && rootJson.workspaces) globs = globs.concat(Array.isArray(rootJson.workspaces) ? rootJson.workspaces : rootJson.workspaces.packages || []);
+  for (const g of globs) {
+    if (g.startsWith("!")) continue;
+    for (const d of expand(root, g)) candidates.add(d);
+  }
+  const out = [];
+  for (const dir of candidates) {
+    const j = readJson(path.join(dir, "package.json"));
+    if (!dependsOnMedusa(j)) continue;
+    const src = path.join(dir, "src");
+    try { if (fs.statSync(src).isDirectory()) out.push({ dir, src }); } catch (e) { /* no src */ }
+  }
+  return out;
+}
+
+// The real folders of the installed @medusajs packages, as the project's packages see them.
+function corePackages(root, pkgs) {
+  const seen = new Map();
+  for (const base of [root].concat(pkgs.map((p) => p.dir))) {
+    const dir = path.join(base, "node_modules", "@medusajs");
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (e) { continue; }
+    for (const n of names) {
+      let real;
+      try { real = fs.realpathSync(path.join(dir, n)); } catch (e) { continue; }
+      if (!seen.has(real)) seen.set(real, n);
+    }
+  }
+  return [...seen].map(([dir, name]) => ({ dir, name }));
+}
+
+async function walk(dir, ok) {
+  const out = [];
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let entries;
+    try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch (e) { continue; }
+    for (const e of entries) {
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) stack.push(path.join(d, e.name)); }
+      else if (e.isFile() && ok(e.name)) out.push(path.join(d, e.name));
+    }
+  }
+  return out;
+}
+
+// The URL of a route file (…/api/store/[id]/route.ts) from the api folder, or null.
+function routeUrl(apiDir, file) {
+  if (!/^route\.[cm]?[jt]s$/.test(path.basename(file))) return null;
+  const rel = path.relative(apiDir, path.dirname(file));
+  if (rel.startsWith("..")) return null;
+  const segs = rel.split(path.sep).filter(Boolean).filter((s) => !/^\(.*\)$/.test(s))
+    .map((s) => (/^\[\.\.\.(.+)\]$/.test(s) ? "*" : /^\[(.+)\]$/.test(s) ? ":" + /^\[(.+)\]$/.exec(s)[1] : s));
+  return "/" + segs.join("/");
+}
+
+// The segments of a URL as strings or routes see them: ":x" a parameter, "*" the rest. A template's ${} is a parameter.
+function segments(url) {
+  const u = url.replace(/^https?:\/\/[^/\s]+/, "").replace(/^\$\{[^}]*\}(?=\/)/, "").replace(/[?#].*$/, "").replace(/\$\{[^}]*\}/g, ":_");
+  return u.split("/").filter(Boolean).map((s) => (s === "*" || (s.startsWith(":") && !s.startsWith(":_")) ? s : s.includes(":_") ? ":_" : s));
+}
+
+// Routes that a URL string (or a middleware matcher, with its wildcards) can reach: most literal segments first.
+function matchRoutes(routes, value, matcher) {
+  if (matcher) {
+    const text = value.replace(/[?#].*$/, "");
+    const re = new RegExp("^" + text.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/:[A-Za-z_]\w*/g, "[^/]+") + "$");
+    return routes.filter((r) => re.test(r.url));
+  }
+  const segs = segments(value);
+  if (!segs.length) return [];
+  const out = [];
+  for (const r of routes) {
+    const star = r.segs.indexOf("*");
+    if (star < 0 ? r.segs.length !== segs.length : segs.length < star) continue;
+    let score = 0, ok = true;
+    for (let i = 0; i < (star < 0 ? segs.length : star) && ok; i++) {
+      const rs = r.segs[i], s = segs[i];
+      if (rs === s) score += 2;
+      else if (rs.startsWith(":")) score += s.startsWith(":") ? 1.5 : 1;
+      else ok = false;
+    }
+    if (ok) out.push({ r, score: score - (r.core ? 0.1 : 0) - (star >= 0 ? 0.5 : 0) });
+  }
+  const best = out.reduce((m, x) => Math.max(m, x.score), -1);
+  return out.filter((x) => x.score >= best - 0.15).map((x) => x.r);
+}
+
+// ---- The index ----
+
+class Index {
+  constructor(root, log) {
+    this.root = root;
+    this.log = log || (() => {});
+    this.facts = new Map(); // file -> facts
+    this.pkgs = [];
+    this.srcDirs = [];
+    this.zoneFile = null;
+    this.zoneLocs = new Map(); // zone name -> {file, line, character, length}
+    this._r = null;
+    this._building = null;
+    this._pending = new Map();
+    this.isReady = false;
+    this.stats = {};
+    this.gen = 0;
+    this.onChange = null;
+  }
+
+  isProjectFile(file) { return this.srcDirs.some((d) => file.startsWith(d + path.sep)); }
+
+  ctxFor(file, srcDirs) {
+    const dir = (srcDirs || this.srcDirs).find((d) => file.startsWith(d + path.sep));
+    if (!dir) return null;
+    return { file, project: true, core: false, route: routeUrl(path.join(dir, "api"), file) };
+  }
+
+  // Builds the index from nothing: answers when done; callers during a build share it.
+  build() {
+    if (!this._building) {
+      this._building = this._build().then((v) => { this._building = null; return v; }, (e) => { this._building = null; throw e; });
+    }
+    return this._building;
+  }
+
+  // Builds again from nothing; the old index keeps answering until the new one replaces it.
+  async rebuildAll() {
+    if (this._building) await this._building.catch(() => {});
+    return this.build();
+  }
+
+  async _build() {
+    const t0 = Date.now();
+    const pace = pacer();
+    const root = this.root;
+    const pkgs = discover(root);
+    const srcDirs = pkgs.map((p) => p.src);
+    const ctxFor = (file) => this.ctxFor(file, srcDirs);
+    const core = corePackages(root, pkgs);
+    const facts = new Map();
+    const jobs = []; // {file, ctx, need}
+    for (const p of pkgs) {
+      for (const f of await walk(p.src, (n) => SOURCE.test(n) && !/\.d\.[cm]?ts$/.test(n))) {
+        jobs.push({ file: f, ctx: ctxFor(f) });
+        await pace();
+      }
+    }
+    const nProject = jobs.length;
+    let zoneFile = null;
+    for (const c of core) {
+      const dist = path.join(c.dir, "dist");
+      const idx = path.join(dist, "index.js");
+      if (fs.existsSync(idx)) jobs.push({ file: idx, ctx: { file: idx, project: false, core: true }, need: /\bModule\b/ });
+      if (c.name === "admin-shared" && fs.existsSync(idx)) zoneFile = idx;
+      if (!CORE_WALK.has(c.name)) continue;
+      const apiDir = path.join(dist, "api");
+      for (const f of await walk(dist, (n) => /\.js$/.test(n) && !/\.d\.[cm]?ts$/.test(n))) {
+        if (f === idx) continue;
+        const route = routeUrl(apiDir, f);
+        const ctx = { file: f, project: false, core: true, route };
+        if (c.name === "medusa") {
+          if (route === null && !/[/\\]subscribers[/\\]/.test(f)) continue;
+          jobs.push({ file: f, ctx, need: route ? null : /subscribers|config/ });
+        } else if (c.name === "core-flows") {
+          jobs.push({ file: f, ctx, need: /createWorkflow|createStep|createHook|Events\b/ });
+        } else {
+          jobs.push({ file: f, ctx, need: /Events\b|Modules\b|ContainerRegistrationKeys|buildEventNames/ });
+        }
+      }
+    }
+    await each(jobs, 16, async (job) => {
+      const r = await readStat(job.file);
+      if (!r || r.text === null) return;
+      if (job.need && !job.need.test(r.text)) return;
+      try { facts.set(job.file, extract(r.text, job.ctx)); } catch (e) { this.log("cannot read " + job.file + ": " + e.message); }
+      await pace();
+    });
+    this.pkgs = pkgs;
+    this.srcDirs = srcDirs;
+    this.zoneFile = zoneFile;
+    this.zoneLocs = zoneFile ? scanZones(zoneFile) : new Map();
+    this.facts = facts;
+    this.isReady = true;
+    // Edits and saves that arrived during the build are applied to the new facts.
+    const pending = this._pending;
+    this._pending = new Map();
+    for (const [file, what] of pending) this._apply(file, what === DISK ? readText(file) : what.text);
+    this._r = null;
+    this.gen++;
+    this.isReady = true;
+    this.stats = { packages: this.pkgs.length, projectFiles: nProject, coreFiles: jobs.length - nProject, ms: Date.now() - t0 };
+    const r = this.resolved();
+    this.stats.counts = r.counts;
+    if (this.onChange) this.onChange();
+    return this.stats;
+  }
+
+  // A project file changed (text from the editor or disk), or is gone (null).
+  update(file, text) {
+    if (this._building) { this._pending.set(file, { text }); return; }
+    this._apply(file, text);
+  }
+
+  _apply(file, text) {
+    if (!this.isReady) return;
+    const ctx = this.ctxFor(file);
+    if (!ctx || !SOURCE.test(file) || /\.d\.[cm]?ts$/.test(file)) return;
+    if (text === null || text === undefined) {
+      if (!this.facts.delete(file)) return;
+    } else {
+      if (text.length > 2 * 1024 * 1024) return;
+      try { this.facts.set(file, extract(text, ctx)); } catch (e) { this.log("cannot read " + file + ": " + e.message); return; }
+    }
+    this._r = null;
+    this.gen++;
+    if (this.onChange) this.onChange();
+  }
+
+  // Reads a saved project file from disk.
+  saved(file) {
+    if (!file) return;
+    if (this._building) { this._pending.set(file, DISK); return; }
+    this.update(file, readText(file));
+  }
+
+  resolved() {
+    if (!this._r) this._r = resolve(this);
+    return this._r;
+  }
+}
+
+// The text of the widget zones section of @medusajs/admin-shared: each zone string with its place.
+function scanZones(file) {
+  const out = new Map();
+  const text = readText(file, 8 * 1024 * 1024);
+  if (!text) return out;
+  const from = text.indexOf("// src/extensions/widgets/constants.ts");
+  if (from < 0) return out;
+  const next = text.indexOf("\n// src/", from + 10);
+  const end = next < 0 ? Math.min(text.length, from + 30000) : next;
+  const lines = text.slice(0, end).split("\n");
+  let off = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (off >= from) {
+      for (const m of lines[i].matchAll(/"([a-z_]+(?:\.[a-z_]+){1,3}\.(?:before|after))"/g)) {
+        if (!out.has(m[1])) out.set(m[1], { file, line: i, character: m.index + 1, length: m[1].length });
+      }
+    }
+    off += lines[i].length + 1;
+  }
+  return out;
+}
+
+// ---- Joining the facts of all files ----
+
+function resolve(index) {
+  const consts = new Map(); // key -> [{value, file, line, character}]
+  const addConst = (key, e) => { (consts.get(key) || consts.set(key, []).get(key)).push(e); };
+  for (const f of index.facts.values()) {
+    for (const c of f.consts) addConst(c.key, { value: c.value, file: f.file, line: c.line, character: c.character, core: f.core });
+  }
+  const lookupConst = (key, file) => {
+    const list = consts.get(key);
+    if (!list) return null;
+    return list.find((x) => x.file === file) || list[0];
+  };
+  // Event names that the framework builds from entity names.
+  for (const f of index.facts.values()) {
+    for (const b of f.builders) {
+      const names = typeof b.names === "string" ? f.arrays[b.names] : b.names;
+      if (!names) continue;
+      const pre = lookupConst(b.prefix, f.file);
+      const prefix = pre ? pre.value : null;
+      for (const n of names) {
+        for (const a of ACTIONS) {
+          const value = (prefix ? prefix + "." : "") + kebab(n) + "." + a;
+          addConst(b.obj + "." + snake(n).toUpperCase() + "_" + a.toUpperCase(), { value, file: f.file, line: b.line, character: b.character, core: f.core });
+        }
+      }
+    }
+  }
+  const val = (e, file) => {
+    if (!e) return null;
+    if (e.lit !== undefined) return e.lit;
+    let c = lookupConst(e.ref, file);
+    if (!c && /^(?:exports|[\w$]+_\d+)\./.test(e.ref)) c = lookupConst(e.ref.split(".").pop(), file);
+    return c ? c.value : null;
+  };
+  const loc = (f, x, extra) => Object.assign({ file: f.file, line: x.line, character: x.character, length: x.length || 0, core: !!f.core }, extra || {});
+
+  const events = new Map();
+  const ev = (name) => events.get(name) || events.set(name, { name, decls: [], emits: [], subs: [] }).get(name);
+  for (const [key, list] of consts) {
+    const dot = key.indexOf(".");
+    if (dot < 0 || !/Events$/.test(key.slice(0, dot))) continue;
+    for (const c of list) ev(c.value).decls.push({ file: c.file, line: c.line, character: c.character, length: key.length - dot - 1, core: c.core, const: key });
+  }
+  const workflows = new Map(), steps = new Map(), hooks = new Map(), handlers = new Map(), keys = new Map();
+  const add = (map, k, v) => { (map.get(k) || map.set(k, []).get(k)).push(v); };
+  const keyOf = (name) => keys.get(name) || keys.set(name, { name, modules: [], registers: [], consts: [], uses: [] }).get(name);
+  const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map();
+  for (const f of index.facts.values()) {
+    for (const w of f.workflows) {
+      const id = val(w.id, f.file);
+      if (id) add(workflows, id, loc(f, w, { id, idLine: w.idLine, varName: w.varName, length: 0 }));
+    }
+    for (const s of f.steps) {
+      const id = val(s.id, f.file);
+      if (id) add(steps, id, loc(f, s, { id, idLine: s.idLine, varName: s.varName }));
+    }
+    for (const h of f.hooks) {
+      const w = h.owner ? f.workflows.find((x) => x.varName === h.owner) : null;
+      add(hooks, h.name, loc(f, h, { name: h.name, owner: h.owner, workflowId: w ? val(w.id, f.file) : null }));
+    }
+    for (const h of f.handlers) add(handlers, h.name, loc(f, h, { recv: h.recv, name: h.name }));
+    for (const e of f.emits) { const n = val(e, f.file); if (n) ev(n).emits.push(loc(f, e)); }
+    const subEvents = [];
+    for (const e of f.subs) { const n = val(e, f.file); if (n) { ev(n).subs.push(loc(f, e)); subEvents.push(n); } }
+    if (f.subscriber) subscribers.push(loc(f, f.subscriber, { events: subEvents }));
+    if (f.job) jobs.push(loc(f, f.job, { name: f.job.name || path.basename(f.file).replace(/\.[^.]+$/, ""), schedule: f.job.schedule }));
+    for (const l of f.links) links.push(loc(f, l, { name: l.name }));
+    for (const m of f.modules) {
+      const name = val(m.name, f.file);
+      if (name) keyOf(name).modules.push(loc(f, m, { service: m.service }));
+    }
+    for (const r of f.registers) keyOf(r.name).registers.push(loc(f, r));
+    for (const r of f.resolves) { const n = val(r, f.file); if (n) keyOf(n).uses.push(loc(f, r)); }
+    for (const z of f.zones) add(widgets, z.lit, loc(f, z));
+    for (const u of f.urls) urls.push(loc(f, u, { value: u.value, matcher: u.matcher }));
+    for (const s of f.strs) add(strs, s.value, loc(f, s));
+    if (f.route && f.route.methods.length) {
+      const first = f.route.methods[0];
+      routes.push({ url: f.route.url, segs: segments(f.route.url), methods: f.route.methods, file: f.file, line: first.line, character: first.character, core: !!f.core });
+    }
+  }
+  for (const key of ["Modules", "ContainerRegistrationKeys"]) {
+    for (const [k, list] of consts) {
+      if (!k.startsWith(key + ".")) continue;
+      for (const c of list) keyOf(c.value).consts.push({ file: c.file, line: c.line, character: c.character, length: k.length - key.length - 1, core: c.core, const: k });
+    }
+  }
+  routes.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  const zones = new Map();
+  for (const [name, l] of index.zoneLocs) zones.set(name, { name, decl: l, uses: [] });
+  for (const [name, list] of widgets) (zones.get(name) || zones.set(name, { name, decl: null, uses: [] }).get(name)).uses.push(...list);
+  const counts = { event: events.size, workflow: workflows.size, step: steps.size, hook: hooks.size, route: routes.length,
+    key: keys.size, zone: zones.size, subscriber: subscribers.length, job: jobs.length, link: links.length };
+  return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst };
+}
+
+module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones };

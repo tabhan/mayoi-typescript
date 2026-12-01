@@ -1,0 +1,1 @@
+{ "name": "fixture-root", "private": true, "devDependencies": { "@medusajs/framework": "2.0.0" } }

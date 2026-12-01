@@ -1,0 +1,97 @@
+// What the cursor is on: a Medusa name in a string or a constant, from the text of the open file.
+"use strict";
+const { lex } = require("./lex");
+const { lineStarts, offsetAt } = require("./text");
+const { METHODS } = require("./extract");
+
+const URL_STRING = /^(?:https?:\/\/[^/\s]+|\$\{[^}]*\})?\/[A-Za-z]/;
+const lexed = new Map(); // text -> {code, strings}, the last few
+
+function lexOf(text) {
+  let l = lexed.get(text);
+  if (!l) {
+    l = lex(text);
+    if (lexed.size >= 4) lexed.delete(lexed.keys().next().value);
+    lexed.set(text, l);
+  }
+  return l;
+}
+
+// The string around offset, or null.
+function stringAt(strings, off) {
+  let lo = 0, hi = strings.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const s = strings[mid];
+    if (off < s.start) hi = mid - 1;
+    else if (off > s.end) lo = mid + 1;
+    else return s;
+  }
+  return null;
+}
+
+// {kind, ...} for the Medusa name under pos, or null.
+//   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name}, zone {name}, routeFile {route}
+function targetAt(text, pos, file, R) {
+  const starts = lineStarts(text);
+  if (pos.line >= starts.length) return null;
+  const off = offsetAt(starts, text, pos);
+  const { code, strings } = lexOf(text);
+  const s = stringAt(strings, off);
+  if (s && off > s.start) {
+    const v = s.value;
+    if (!v || v.length > 200 || (s.quote !== "`" && /\s/.test(v))) return null;
+    const before = code.slice(Math.max(0, s.start - 120), s.start);
+    if (/(?:createHook)\)?\s*(?:<[^()=;]*>)?\s*\(\s*$/.test(before)) return { kind: "hook", name: v, decl: true, file };
+    if (/\.\s*(?:resolve|register)\s*(?:<[^()=;]*>)?\s*\(\s*$/.test(before) && !/(?:path|require|Promise)\s*\.\s*resolve\s*\(\s*$/.test(before)) return { kind: "key", name: v };
+    if (/\bzone\s*:\s*(?:\[[^\]]*)?$/.test(before) && /^[a-z_]+(?:\.[a-z_]+)+$/.test(v)) return { kind: "zone", name: v };
+    if (URL_STRING.test(v) && !s.value.includes("\n")) {
+      if (/(?:from|import|require\s*\()\s*\(?\s*$/.test(before)) return null;
+      return { kind: "url", value: v, matcher: /\bmatcher\s*:\s*$/.test(before) };
+    }
+    const eventCtx = /\b(?:eventName|event|name)\s*:\s*(?:\[[^\]]*)?$/.test(before) || /\.\s*(?:emit|subscribe)\s*\(\s*(?:\[\s*)?(?:\{\s*)?$/.test(before);
+    if (/^[\w.:-]+$/.test(v)) {
+      if (R.events.has(v)) return { kind: "event", name: v };
+      if (eventCtx && /\b(?:eventName|event)\s*:|\.\s*(?:emit|subscribe)\s*\(/.test(before)) return { kind: "event", name: v };
+      if (R.workflows.has(v) || R.steps.has(v)) return { kind: "id", id: v };
+      if (R.zones.has(v)) return { kind: "zone", name: v };
+    }
+    return null;
+  }
+  if (s) return null;
+  // An identifier.
+  const lineStart = starts[pos.line];
+  let a = off, b = off;
+  while (a > lineStart && /[\w$]/.test(code[a - 1])) a--;
+  while (b < code.length && /[\w$]/.test(code[b])) b++;
+  const word = code.slice(a, b);
+  if (!word || /^\d/.test(word)) return null;
+  const left = code.slice(Math.max(lineStart, a - 80), a), right = code.slice(b, b + 80);
+  let m = /([A-Za-z_$][\w$]*)\s*\.\s*hooks\s*\.\s*$/.exec(left);
+  if (m && /^\s*\(/.test(right)) return { kind: "hook", name: word, recv: m[1], decl: false, file };
+  const obj = /([A-Za-z_$][\w$]*)\s*\.\s*$/.exec(left);
+  const next = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(right);
+  const keyOf = (o, p) => {
+    const key = o + "." + p;
+    const c = R.lookupConst(key, file);
+    if (!c) return null;
+    if (/Events$/.test(o)) return { kind: "event", name: c.value };
+    if (o === "Modules" || o === "ContainerRegistrationKeys") return { kind: "key", name: c.value };
+    return null;
+  };
+  if (obj) {
+    const t = keyOf(obj[1], word);
+    if (t) return t;
+  }
+  if (next) {
+    const t = keyOf(word, next[1]);
+    if (t) return t;
+  }
+  if (METHODS.includes(word)) {
+    const r = R.routes.find((x) => x.file === file);
+    if (r && r.methods.some((x) => x.method === word && x.line === pos.line)) return { kind: "routeFile", route: r };
+  }
+  return null;
+}
+
+module.exports = { targetAt, lexOf };
