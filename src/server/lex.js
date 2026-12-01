@@ -3,6 +3,7 @@
 // character before them, and a template's ${} holds nested strings that are skipped whole.
 "use strict";
 
+const MAX_REGEX = 1000;
 const REGEX_AFTER = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^"]);
 
 // The end (index after the closing backtick) of the template that opens at i.
@@ -63,14 +64,16 @@ function lex(text) {
         continue;
       }
       if (prev === "" || REGEX_AFTER.has(prev)) {
+        // A regular expression literal is at most MAX_REGEX long, so that a line of unclosed ones stays linear.
         let j = i + 1, cls = false;
-        while (j < n && text[j] !== "\n" && (cls || text[j] !== "/")) {
+        const stop = Math.min(n, i + MAX_REGEX);
+        while (j < stop && text[j] !== "\n" && (cls || text[j] !== "/")) {
           if (text[j] === "\\") j++;
           else if (text[j] === "[") cls = true;
           else if (text[j] === "]") cls = false;
           j++;
         }
-        if (j < n && text[j] === "/") { i = j + 1; prev = "a"; continue; }
+        if (j < stop && text[j] === "/") { i = j + 1; prev = "a"; continue; }
       }
       prev = c;
       i++;

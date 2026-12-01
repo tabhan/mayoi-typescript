@@ -125,3 +125,25 @@ suites("Steps", { open: [[STEPS, "typescript"], [FEATURE, "gherkin"]] }, (get) =
     assert.deepEqual(await def(c, FEATURE, "Then the page is empty", 8), [STEPS + ":8"]);
   });
 });
+
+test("regular expression definitions: the literal prefix never hides a match", () => {
+  const R = { stepDefs: [
+    { text: "^I have \\d+ items$", regex: true },
+    { text: "^I like it$", regex: true, flags: "i" },
+    { text: "^colou?r$", regex: true },
+    { text: "^foo$|^bar$", regex: true },
+  ] };
+  const hit = (t) => matchSteps(R, t).map((d) => d.text);
+  assert.deepEqual(hit("I have 3 items"), ["^I have \\d+ items$"]);
+  assert.deepEqual(hit("I LIKE it"), ["^I like it$"]);
+  assert.deepEqual(hit("color"), ["^colou?r$"]);
+  assert.deepEqual(hit("bar"), ["^foo$|^bar$"]);
+  assert.deepEqual(hit("nothing"), []);
+});
+
+test("a long line of unclosed regular expressions lexes in linear time", () => {
+  const { lex } = require("../src/server/lex.js");
+  const t = Date.now();
+  lex("Given('a')\n" + "x=/[".repeat(30000));
+  assert.ok(Date.now() - t < 2000, "took " + (Date.now() - t) + " ms");
+});

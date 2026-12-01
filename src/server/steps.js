@@ -52,8 +52,11 @@ function compile(def) {
   try {
     if (def.regex) {
       re = new RegExp(def.text, (def.flags || "").replace(/[^imsu]/g, ""));
-      const m = /^\^((?:[A-Za-z0-9 ,'-]|\\.)*)/.exec(def.text);
-      prefix = m ? m[1].replace(/\\(.)/g, "$1") : "";
+      // Literal text only, up to the first escape or special character; none with the i flag or an alternation,
+      // and the last character is dropped as a quantifier may follow it.
+      const m = /^\^([A-Za-z0-9 ,'-]*)/.exec(def.text);
+      prefix = m && !/i/.test(def.flags || "") && !def.text.includes("|") ? m[1] : "";
+      if (prefix && /^[?*+{]/.test(def.text.slice(1 + prefix.length))) prefix = prefix.slice(0, -1);
     } else {
       const e = expression(def.text);
       re = new RegExp(e.re);
