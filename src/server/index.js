@@ -19,6 +19,11 @@ const kebab = (s) => snake(s).toLowerCase().replace(/_/g, "-");
 
 // ---- Workspace discovery ----
 
+// The facts in file order: files are read in parallel, so the map's order changes from build to build.
+function ordered(index) {
+  return [...index.facts.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
 function readJson(file) {
   const t = readText(file);
   if (t === null) return null;
@@ -377,7 +382,7 @@ function scanZones(file) {
 function resolve(index) {
   const consts = new Map(); // key -> [{value, file, line, character}]
   const addConst = (key, e) => { (consts.get(key) || consts.set(key, []).get(key)).push(e); };
-  for (const f of index.facts.values()) {
+  for (const f of ordered(index)) {
     for (const c of f.consts) addConst(c.key, { value: c.value, file: f.file, line: c.line, character: c.character, core: f.core });
   }
   // Where an import of file leads: {file} (a file of the index, or null for a barrel) and {dir} to search under.
@@ -425,7 +430,7 @@ function resolve(index) {
     return list ? list[0] : null;
   };
   // Event names that the framework builds from entity names.
-  for (const f of index.facts.values()) {
+  for (const f of ordered(index)) {
     for (const b of f.builders) {
       const names = typeof b.names === "string" ? f.arrays[b.names] : b.names;
       if (!names) continue;
@@ -463,7 +468,7 @@ function resolve(index) {
   const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
   const comp = (name) => components.get(name) || components.set(name, { name, defs: [], uses: [] }).get(name);
   const unresolved = { emits: 0 };
-  for (const f of index.facts.values()) {
+  for (const f of ordered(index)) {
     for (const w of f.workflows) {
       const id = val(w.id, f.file);
       if (id) add(workflows, id, loc(f, w, { id, idLine: w.idLine, varName: w.varName, length: 0 }));
@@ -522,7 +527,7 @@ function resolve(index) {
     }
   }
   // Uses of Payload collections and Puck components: needs every definition first.
-  for (const f of index.facts.values()) {
+  for (const f of ordered(index)) {
     for (const u of f.payloadUses) {
       const n = val(u, f.file);
       if (!n) continue;

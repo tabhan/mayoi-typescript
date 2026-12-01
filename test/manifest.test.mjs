@@ -20,7 +20,7 @@ test("plugin/launch.mjs and src/local hold the current launcher and resolver (ru
 test("name, version and the one language server for the TypeScript languages", () => {
   assert.equal(manifest.name, "tabhan-medusa");
   assert.equal(manifest.displayName, "Medusa (TypeScript, Medusa v2)");
-  assert.match(manifest.version, /-dev$/, "develop carries the next version with -dev");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+(-dev)?$/, "a release X.Y.Z, or the next version with -dev on develop");
   const [s, ...more] = manifest.contributes.languageServers;
   assert.equal(more.length, 0);
   assert.equal(s.id, "tabhan-medusa.typescript");
