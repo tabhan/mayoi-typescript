@@ -24,7 +24,8 @@ test("name, version and the one language server for the TypeScript languages", (
   const [s, ...more] = manifest.contributes.languageServers;
   assert.equal(more.length, 0);
   assert.equal(s.id, "tabhan-medusa.typescript");
-  assert.deepEqual(s.languages, ["typescript", "javascript", "react"]);
+  assert.deepEqual(s.languages, ["typescript", "javascript", "react", "gherkin"]);
+  assert.deepEqual(manifest.contributes.languages.map((l) => [l.id, l.extensions]), [["gherkin", [".feature"]]]);
   assert.equal(s.install, "npm install -g typescript-language-server typescript@5");
   assert.equal(s.command, undefined, "command and resolve are exclusive");
   assert.equal(s.resolve.command, "sh");

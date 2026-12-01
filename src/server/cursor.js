@@ -2,7 +2,7 @@
 "use strict";
 const { lex } = require("./lex");
 const { lineStarts, offsetAt } = require("./text");
-const { METHODS } = require("./extract");
+const { METHODS, STEP_LINE } = require("./extract");
 const { payloadApi } = require("./index");
 
 const URL_STRING = /^(?:https?:\/\/[^/\s]+|\$\{[^}]*\})?\/[A-Za-z]/;
@@ -31,13 +31,33 @@ function stringAt(strings, off) {
   return null;
 }
 
+// The step on a line of a Gherkin file: {text, line} or null.
+function featureStep(text, starts, line) {
+  const a = starts[line];
+  const b = line + 1 < starts.length ? starts[line + 1] - 1 : text.length;
+  const m = STEP_LINE.exec(text.slice(a, b).replace(/\r$/, ""));
+  if (!m) return null;
+  const fences = text.slice(0, a).match(/^[ \t]*(?:"""|```)/gm);
+  if (fences && fences.length % 2) return null; // inside a doc string
+  return { text: m[3], line };
+}
+
 // {kind, ...} for the Medusa name under pos, or null.
 //   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name, constLoc}, zone {name}, routeFile {route},
-//   collection {name}, component {name}
+//   collection {name}, component {name}, step {text} (a feature line), stepDef {def}
 function targetAt(text, pos, file, R) {
   const starts = lineStarts(text);
   if (pos.line >= starts.length) return null;
+  if (/\.feature$/i.test(file)) {
+    const st = featureStep(text, starts, pos.line);
+    return st ? { kind: "step", text: st.text, file, line: st.line } : null;
+  }
   const off = offsetAt(starts, text, pos);
+  const sds = R.stepDefsByLine.get(file + ":" + pos.line);
+  if (sds) {
+    const d = sds.find((x) => pos.character >= x.character - 1 && pos.character <= x.character + x.length + 1);
+    if (d) return { kind: "stepDef", def: d };
+  }
   const { code, strings } = lexOf(text);
   const s = stringAt(strings, off);
   if (s && off > s.start) {

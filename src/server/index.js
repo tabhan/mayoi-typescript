@@ -8,6 +8,7 @@ const { each, pacer, readStat, readText } = require("./files");
 const { extract } = require("./extract");
 
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+const FEATURE = /\.feature$/;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".medusa", "dist", "build", ".next", "coverage", ".turbo", ".mayoi"]);
 const ACTIONS = ["created", "updated", "deleted", "restored", "attached", "detached"];
 const DISK = Symbol("disk");
@@ -79,6 +80,7 @@ const markersOf = (j) => {
     medusa: names.some((n) => n.startsWith("@medusajs/")),
     payload: names.some((n) => n === "payload" || n.startsWith("@payloadcms/")),
     puck: names.some((n) => n === "@measured/puck" || n.startsWith("@puckeditor/")),
+    bdd: names.some((n) => n === "playwright-bdd" || n === "@cucumber/cucumber"),
   };
 };
 
@@ -104,7 +106,7 @@ function discover(root) {
   }
   // The packages with code the plugin knows, and the workspace packages they depend on (the constants that those
   // import live there).
-  const out = all.filter((p) => p.medusa || p.payload || p.puck);
+  const out = all.filter((p) => p.medusa || p.payload || p.puck || p.bdd);
   const names = new Map(all.filter((p) => p.name).map((p) => [p.name, p]));
   for (let i = 0; i < out.length; i++) {
     for (const d of out[i].deps) {
@@ -204,6 +206,7 @@ class Index {
     this.facts = new Map(); // file -> facts
     this.pkgs = [];
     this.srcDirs = [];
+    this.bddDirs = []; // packages with features: their .feature files, wherever they are
     this.pkgDirs = new Map(); // package name -> folder
     this.zoneFile = null;
     this.zoneLocs = new Map(); // zone name -> {file, line, character, length}
@@ -216,9 +219,12 @@ class Index {
     this.onChange = null;
   }
 
-  isProjectFile(file) { return this.srcDirs.some((d) => file.startsWith(d + path.sep)); }
+  isProjectFile(file) { return !!this.ctxFor(file); }
 
-  ctxFor(file, srcDirs) {
+  ctxFor(file, srcDirs, bddDirs) {
+    if (FEATURE.test(file)) {
+      return (bddDirs || this.bddDirs).some((d) => file.startsWith(d + path.sep)) ? { file, project: true, core: false, feature: true } : null;
+    }
     const dir = (srcDirs || this.srcDirs).find((d) => file.startsWith(d + path.sep));
     if (!dir) return null;
     return { file, project: true, core: false, route: routeUrl(path.join(dir, "api"), file) };
@@ -244,7 +250,8 @@ class Index {
     const root = this.root;
     const pkgs = discover(root);
     const srcDirs = pkgs.map((p) => p.src);
-    const ctxFor = (file) => this.ctxFor(file, srcDirs);
+    const bddDirs = pkgs.filter((p) => p.bdd).map((p) => p.dir);
+    const ctxFor = (file) => this.ctxFor(file, srcDirs, bddDirs);
     const core = corePackages(root, pkgs);
     const facts = new Map();
     const jobs = []; // {file, ctx, need}
@@ -253,6 +260,9 @@ class Index {
         jobs.push({ file: f, ctx: ctxFor(f) });
         await pace();
       }
+    }
+    for (const d of bddDirs) {
+      for (const f of await walk(d, (n) => FEATURE.test(n))) { jobs.push({ file: f, ctx: ctxFor(f) }); await pace(); }
     }
     const nProject = jobs.length;
     let zoneFile = null;
@@ -286,6 +296,7 @@ class Index {
     });
     this.pkgs = pkgs;
     this.srcDirs = srcDirs;
+    this.bddDirs = bddDirs;
     this.pkgDirs = new Map(pkgs.filter((p) => p.name).map((p) => [p.name, p.dir]));
     this.zoneFile = zoneFile;
     this.zoneLocs = zoneFile ? scanZones(zoneFile) : new Map();
@@ -314,7 +325,7 @@ class Index {
   _apply(file, text) {
     if (!this.isReady) return;
     const ctx = this.ctxFor(file);
-    if (!ctx || !SOURCE.test(file) || /\.d\.[cm]?ts$/.test(file)) return;
+    if (!ctx || !(SOURCE.test(file) || FEATURE.test(file)) || /\.d\.[cm]?ts$/.test(file)) return;
     if (text === null || text === undefined) {
       if (!this.facts.delete(file)) return;
     } else {
@@ -448,7 +459,7 @@ function resolve(index) {
   const add = (map, k, v) => { (map.get(k) || map.set(k, []).get(k)).push(v); };
   const keyOf = (name) => keys.get(name) || keys.set(name, { name, modules: [], registers: [], consts: [], uses: [] }).get(name);
   const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map();
-  const collections = new Map(), components = new Map();
+  const collections = new Map(), components = new Map(), stepDefs = [], featureSteps = [];
   const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
   const comp = (name) => components.get(name) || components.set(name, { name, defs: [], uses: [] }).get(name);
   for (const f of index.facts.values()) {
@@ -496,6 +507,8 @@ function resolve(index) {
       c.defs.push(loc(f, d, { fields: d.fields, spread: d.spread, kind: d.kind }));
     }
     for (const c of f.components) comp(c.name).defs.push(loc(f, c, { typed: c.typed }));
+    for (const d of f.stepDefs) stepDefs.push(loc(f, d, { kw: d.kw, text: d.text, regex: d.regex, flags: d.flags }));
+    for (const s of f.featureSteps) featureSteps.push(loc(f, s, { kw: s.kw, text: s.text }));
     if (f.route && f.route.methods.length) {
       const first = f.route.methods[0];
       routes.push({ url: f.route.url, segs: segments(f.route.url), methods: f.route.methods, file: f.file, line: first.line, character: first.character, core: !!f.core });
@@ -521,6 +534,8 @@ function resolve(index) {
       if (c) c.uses.push(loc(f, u));
     }
   }
+  const byLine = new Map(); // file:line -> the step definitions written there
+  for (const d of stepDefs) { const k = d.file + ":" + d.line; (byLine.get(k) || byLine.set(k, []).get(k)).push(d); }
   const compByLine = new Map(); // file:line -> the names of components defined there
   for (const c of components.values()) for (const d of c.defs) { const k = d.file + ":" + d.line; (compByLine.get(k) || compByLine.set(k, []).get(k)).push(c.name); }
   routes.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
@@ -531,9 +546,9 @@ function resolve(index) {
     key: keys.size, zone: zones.size, subscriber: subscribers.length, job: jobs.length, link: links.length,
     collection: [...collections.values()].filter((c) => c.defs.length && c.kind === "collection").length,
     global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length,
-    block: [...components.values()].filter((c) => c.defs.length).length };
+    block: [...components.values()].filter((c) => c.defs.length).length, testStep: stepDefs.length, featureStep: featureSteps.length };
   return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst,
-    collections, components, componentsByLine: compByLine };
+    collections, components, stepDefs, featureSteps, stepDefsByLine: byLine, componentsByLine: compByLine };
 }
 
 module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones, payloadApi };

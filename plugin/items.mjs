@@ -3,7 +3,7 @@
 const TYPES = [
   ["workflow", "Workflows"], ["step", "Steps"], ["hook", "Workflow hooks"], ["event", "Events"], ["route", "API routes"],
   ["module", "Modules and container keys"], ["zone", "Admin widget zones"], ["subscriber", "Subscribers"], ["link", "Links"], ["job", "Scheduled jobs"],
-  ["collection", "Payload collections"], ["global", "Payload globals"], ["block", "Puck blocks"],
+  ["collection", "Payload collections"], ["global", "Payload globals"], ["block", "Puck blocks"], ["testStep", "Test steps"],
 ];
 
 // The first box: "All types", then each type that has items, with its count. {label, description, kind}.

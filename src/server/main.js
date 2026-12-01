@@ -14,6 +14,7 @@ const { Index } = require("./index");
 const { targetAt, lexOf } = require("./cursor");
 const lookup = require("./lookup");
 const { items } = require("./items");
+const { STEP_LINE } = require("./extract");
 const { MAX_LINE } = require("./files");
 
 const mode = process.argv[2] || "typescript";
@@ -172,9 +173,10 @@ function lineLength(text, line) {
 
 // Whether the cursor could be on a Medusa name at all: in a string, or next to a dot. Before the index is
 // there, only such a request waits for it.
-function plausible(text, pos) {
-  const { strings } = lexOf(text);
+function plausible(text, pos, file) {
   const lines = text.split("\n");
+  if (/\.feature$/i.test(file || "")) return STEP_LINE.test(lines[pos.line] || "");
+  const { strings } = lexOf(text);
   const line = lines[pos.line] || "";
   const here = lines.slice(0, pos.line).reduce((n, l) => n + l.length + 1, 0) + pos.character;
   return strings.some((s) => s.start < here && here <= s.end) || /[.]\s*\w*$/.test(line.slice(0, pos.character)) || /^\w*\s*[.]/.test(line.slice(pos.character));
@@ -187,7 +189,7 @@ async function target(params) {
   const file = toPath(params.textDocument.uri);
   if (lineLength(text, params.position.line) > MAX_LINE) return { t: null };
   if (!index.isReady) {
-    if (proxied && !plausible(text, params.position)) return { t: null };
+    if (proxied && !plausible(text, params.position, file)) return { t: null };
     await Promise.race([index.build().catch(() => {}), delay(proxied ? INDEX_WAIT.proxy : INDEX_WAIT.own)]);
     if (!index.isReady) return { t: null };
   }
@@ -316,6 +318,7 @@ function proxy() {
   const pending = new Map(); // request id (as JSON) -> state
   let child = null, running = false, restarted = 0, closing = false;
   let initRaw = null, initId, initializedRaw = null, swallow = null;
+  const own = new Set(); // documents only this server serves (Gherkin feature files): the upstream is told nothing of them
   process.stdout.on("error", () => process.exit(0)); // the editor is gone
 
   const toUp = (raw) => {
@@ -386,6 +389,7 @@ function proxy() {
     toUp(initRaw);
     if (initializedRaw) toUp(initializedRaw);
     for (const [uri, text] of docs) {
+      if (own.has(uri)) continue;
       const d = docInfo.get(uri) || {};
       toUp(frame({ method: "textDocument/didOpen", params: { textDocument: { uri, languageId: d.languageId || "typescript", version: d.version || 1, text } } }));
     }
@@ -400,9 +404,14 @@ function proxy() {
     if (m.method === "initialize") { initRaw = raw; initId = m.id; startIndex(m.params.rootUri, process.argv[3] || m.params.rootPath); }
     if (m.method === "initialized") initializedRaw = raw;
     if (m.method === "shutdown" || m.method === "exit") closing = true;
+    const doc = m.params && m.params.textDocument;
+    if (m.method === "textDocument/didOpen" && doc && (doc.languageId === "gherkin" || /\.feature$/i.test(doc.uri || ""))) own.add(doc.uri);
+    const mine = !!(doc && doc.uri && own.has(doc.uri));
     if (m.method && m.id === undefined) {
       try { trackDocument(m); } catch (e) { log(String(e && e.stack || e)); }
       if (m.method === "textDocument/didSave") onSave(m);
+      if (m.method === "textDocument/didClose" && mine) own.delete(doc.uri);
+      if (mine) return undefined;
       if (m.method === "$/cancelRequest") {
         // Answered here at once, with ours when there is one; the upstream's answer is dropped.
         const p = pending.get(key((m.params || {}).id));
@@ -415,6 +424,14 @@ function proxy() {
       return toUp(raw);
     }
     if (m.id === undefined || !m.method) return toUp(raw); // a response to the upstream's request
+    if (mine) {
+      // A feature file: ours alone, the upstream does not know it.
+      Promise.resolve(OURS.has(m.method) ? ours(m).catch((e) => { log(String(e && e.stack || e)); return null; }) : null).then((plan) => {
+        const none = OURS.has(m.method) && m.method !== "textDocument/hover" ? [] : null;
+        send({ id: m.id, result: plan ? (plan.alone ? plan.result : plan.join({ id: m.id, result: null }).result) : none });
+      });
+      return undefined;
+    }
     const p = { key: key(m.id), id: m.id, at: Date.now(), ours: null, done: false, replied: false, timer: null };
     pending.set(p.key, p);
     if (OURS.has(m.method)) {

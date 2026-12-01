@@ -4,6 +4,7 @@ const path = require("path");
 const { matchRoutes } = require("./index");
 const { toUri } = require("./text");
 const { original } = require("./sourcemap");
+const { matchSteps, usesOf } = require("./steps");
 
 const MAX = 60;
 
@@ -58,6 +59,7 @@ function definitions(R, t) {
       const keys = c.defs.filter((d) => !d.typed);
       return uniq((keys.length ? keys : c.defs).map(loc));
     }
+    case "step": return uniq(matchSteps(R, t.text).map(loc));
     default: return [];
   }
 }
@@ -109,6 +111,8 @@ function references(R, t) {
       const c = R.components.get(t.name);
       return c ? uniq(c.uses.map(loc)) : [];
     }
+    case "stepDef": return uniq(usesOf(R, t.def).map(loc).slice(0, 300));
+    case "step": return uniq(matchSteps(R, t.text).flatMap((d) => usesOf(R, d)).map(loc).slice(0, 300));
     default: return [];
   }
 }
@@ -192,6 +196,15 @@ function hover(R, t, root) {
       const c = R.components.get(t.name);
       if (!c || !c.defs.length) return null;
       return "**Puck component** `" + t.name + "`\n\nDefined in:\n" + list(c.defs, 4) + "\n\n" + c.uses.length + " block" + (c.uses.length === 1 ? "" : "s") + " and category entr" + (c.uses.length === 1 ? "y" : "ies") + " in the source" + (c.uses.length ? ":\n" + list(c.uses) : "");
+    }
+    case "step": {
+      const ds = matchSteps(R, t.text);
+      if (!ds.length) return null;
+      return "**Step definition**" + (ds.length > 1 ? "s (" + ds.length + ")" : "") + "\n\n" + ds.slice(0, 4).map((d) => "- `" + d.kw + (d.regex ? " /" + d.text + "/" : " \"" + d.text + "\"") + "` in `" + rel(d) + "`").join("\n");
+    }
+    case "stepDef": {
+      const us = usesOf(R, t.def);
+      return "**Step definition** `" + t.def.kw + (t.def.regex ? " /" + t.def.text + "/" : " \"" + t.def.text + "\"") + "`\n\n" + us.length + " feature line" + (us.length === 1 ? "" : "s") + " use" + (us.length === 1 ? "s" : "") + " it" + (us.length ? ":\n" + list(us) : "");
     }
     default: return null;
   }

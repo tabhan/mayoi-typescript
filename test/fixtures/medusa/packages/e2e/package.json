@@ -1,0 +1,1 @@
+{ "name": "@fx/e2e", "devDependencies": { "playwright-bdd": "9.0.0" } }

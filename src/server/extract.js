@@ -19,11 +19,33 @@ function blank(ctx) {
   return {
     file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
     subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
-    imports: {}, payloadDefs: [], payloadUses: [], components: [], blocks: [],
+    imports: {}, payloadDefs: [], payloadUses: [], components: [], blocks: [], stepDefs: [], featureSteps: [],
   };
 }
 
+const STEP_LINE = /^(\s*)(Given|When|Then|And|But|\*)\s+(\S.*?)\s*$/;
+
+// The step lines of a Gherkin file: {kw, text, line, character, length}. Doc strings and comments are left out.
+function extractFeature(text, ctx) {
+  const f = blank(ctx);
+  let doc = null;
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = /^\s*("""|```)/.exec(line);
+    if (fence) { doc = doc === null ? fence[1] : doc === fence[1] ? null : doc; continue; }
+    if (doc !== null || line.length > 1000) continue;
+    const m = STEP_LINE.exec(line);
+    if (m) {
+      const rest = line.slice(m[1].length + m[2].length);
+      f.featureSteps.push({ kw: m[2], text: m[3], line: i, character: m[1].length + m[2].length + rest.length - rest.trimStart().length, length: m[3].length });
+    }
+  }
+  return f;
+}
+
 function extract(text, ctx) {
+  if (ctx.feature) return extractFeature(text, ctx);
   const { code, strings } = lex(text);
   const starts = lineStarts(text);
   const at = (off) => positionAt(starts, off);
@@ -560,6 +582,33 @@ function extract(text, ctx) {
     }
   }
 
+  // ---- playwright-bdd step definitions ----
+  if (ctx.project && (/\.steps?\.[cm]?[jt]sx?$/.test(ctx.file) || /[/\\]steps[/\\]/.test(ctx.file)) && /\b(?:Given|When|Then|Step)\b/.test(code)) {
+    const re = /(?<![\w$.])(?:[\w$]+\.)?(Given|When|Then|Step)\s*(?:<[^()=;]*>)?\s*\(\s*/g;
+    let m;
+    while ((m = re.exec(code))) {
+      const i = m.index + m[0].length;
+      const sv = byStart.get(i);
+      if (sv) {
+        if (sv.quote === "`" && sv.value.includes("${")) continue;
+        const p = at(i + 1);
+        f.stepDefs.push({ kw: m[1], text: sv.value.replace(/\\(["'\\])/g, "$1"), regex: false, line: p.line, character: p.character, length: sv.value.length });
+      } else if (code[i] === "/" && code[i + 1] !== "/" && code[i + 1] !== "*") {
+        let j = i + 1, cls = false;
+        while (j < code.length && code[j] !== "\n" && (cls || code[j] !== "/")) {
+          if (code[j] === "\\") j++;
+          else if (code[j] === "[") cls = true;
+          else if (code[j] === "]") cls = false;
+          j++;
+        }
+        if (code[j] !== "/") continue;
+        const flags = /^[a-z]*/.exec(code.slice(j + 1, j + 8))[0];
+        const p = at(i);
+        f.stepDefs.push({ kw: m[1], text: code.slice(i + 1, j), flags, regex: true, line: p.line, character: p.character, length: j + 1 - i });
+      }
+    }
+  }
+
   // ---- routes by file convention ----
   if (ctx.route) {
     const found = [];
@@ -581,4 +630,4 @@ function extract(text, ctx) {
   return f;
 }
 
-module.exports = { extract, METHODS };
+module.exports = { extract, METHODS, STEP_LINE };

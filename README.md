@@ -25,6 +25,8 @@ set `plugins.typescript-language-server.enabled` to `false` in settings.json, ot
 starts for TypeScript, JavaScript and React files. This plugin starts typescript-language-server itself, so
 nothing is lost.
 
+Gherkin `.feature` files are served by this plugin's server too (it declares the `gherkin` language for them).
+
 Do not install it together with tabhan-symfony, tabhan-oro or tabhan-php either: tabhan-symfony and tabhan-oro
 bring a server for JavaScript files too, and plugins of the same kind are ordered by name, so tabhan-medusa would
 take JavaScript from them.
@@ -140,11 +142,23 @@ On a block's `type` or a category's name, **Go to Definition** opens the compone
 and the server config); on the component's key, **Find References** lists the blocks. Hover counts both. Seed data in
 `.json` files is not read (see Limitations).
 
+### Test steps (playwright-bdd)
+
+Steps are the `Given`, `When`, `Then` and `Step` calls in `*.steps.ts` files and in `steps/` folders: a string (a
+cucumber expression: `{word}`, `{int}`, `{float}`, `{string}`, `{}`, `(optional)`, `a/b`) or a regular expression. The
+`.feature` files of a package that depends on `playwright-bdd` are indexed wherever they are in the package.
+
+- In a `.feature` file, on a step line: **Go to Definition** opens the matching step definition(s), hover shows them.
+  Placeholders of a scenario outline (`<name>`) match as values. A keyword (`Given`, `And`, ...) does not have to match
+  the definition's.
+- On the string or regular expression of a definition: **Find References** and hover list the feature lines that use it.
+- **Find References** on a feature line lists the lines that share its definition.
+
 ### Go to Medusa Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
 workflows, steps, workflow hooks, events, API routes, modules and container keys, admin widget zones, subscribers,
-links (`defineLink`), scheduled jobs, Payload collections, Payload globals and Puck blocks. Framework entries open the original TypeScript when the package ships its
+links (`defineLink`), scheduled jobs, Payload collections, Payload globals, Puck blocks and test steps. Framework entries open the original TypeScript when the package ships its
 source and a source map points to it, and the compiled `.js` otherwise.
 
 ### Rebuild Index
@@ -176,6 +190,9 @@ server running, the command builds the index itself and says so in the plugin lo
   found by the key it has in the source. Blocks in **`.json` files** (seed data) are not found: Mayoi sends a server
   only the languages it lists, and this plugin does not claim `json`, which would take JSON files away from a JSON
   language server.
+- **Steps**: a step defined through a helper that is not named `Given`, `When`, `Then` or `Step`, or in a file that is
+  neither `*.steps.ts` nor under a `steps/` folder, is not found; custom parameter types match any text. Features
+  that are not under a package with `playwright-bdd` or `@cucumber/cucumber` are not read.
 - Mayoi runs one server per language, so a project with `.ts`, `.js` and `.tsx` files starts up to three servers,
   each building its own index (about a second on a large monorepo).
 - Windows local folders use `localResolve`, which is written for them but has not been tried on a real Windows host.

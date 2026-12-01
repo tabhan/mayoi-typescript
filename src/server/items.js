@@ -7,7 +7,7 @@ const { original } = require("./sourcemap");
 const KINDS = [
   ["workflow", "Workflows"], ["step", "Steps"], ["hook", "Workflow hooks"], ["event", "Events"], ["route", "API routes"],
   ["module", "Modules and container keys"], ["zone", "Admin widget zones"], ["subscriber", "Subscribers"], ["link", "Links"], ["job", "Scheduled jobs"],
-  ["collection", "Payload collections"], ["global", "Payload globals"], ["block", "Puck blocks"],
+  ["collection", "Payload collections"], ["global", "Payload globals"], ["block", "Puck blocks"], ["testStep", "Test steps"],
 ];
 
 function items(R, root) {
@@ -53,6 +53,7 @@ function items(R, root) {
     const d = c.defs.find((x) => !x.typed) || c.defs[0];
     add("block", c.name, "Puck component, " + c.uses.length + " use" + (c.uses.length === 1 ? "" : "s"), d, false);
   }
+  for (const d of R.stepDefs) add("testStep", d.regex ? "/" + d.text + "/" : d.text, d.kw + " step", d, false);
   const order = new Map(KINDS.map(([k], i) => [k, i]));
   out.sort((a, b) => order.get(a.kind) - order.get(b.kind) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
   return out;
