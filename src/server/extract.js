@@ -14,6 +14,15 @@ const URL_STRING = /^(?:https?:\/\/[^/\s]+|\$\{[^}]*\})?\/[A-Za-z]/;
 // The name before the assignment that a call starts: "const x = call(" or "exports.x = (0, call)(".
 const OWNER = new RegExp("(?:(?:const|let|var)\\s+(" + ID + ")(?:\\s*:[^=]*)?|exports\\.(" + ID + "))\\s*=\\s*(?:\\(\\s*0\\s*,\\s*)?$");
 
+// A fact object with nothing in it.
+function blank(ctx) {
+  return {
+    file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
+    subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
+    imports: {},
+  };
+}
+
 function extract(text, ctx) {
   const { code, strings } = lex(text);
   const starts = lineStarts(text);
@@ -21,10 +30,7 @@ function extract(text, ctx) {
   const byStart = new Map(strings.map((s) => [s.start, s]));
   let bareText = null;
   const bareOf = () => bareText || (bareText = bare(code, strings));
-  const f = {
-    file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
-    subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
-  };
+  const f = blank(ctx);
 
   // The expression at offset i: {lit, line, character, length}, {ref: "A.B" or "NAME", ...}, or null; end is the offset after it.
   function expr(i) {
@@ -334,6 +340,25 @@ function extract(text, ctx) {
         f.urls.push({ value: v, template: s.quote === "`", matcher, line: p.line, character: p.character, length: v.length });
       } else if (s.quote !== "`" && ID_STRING.test(v)) {
         f.strs.push({ value: v, line: p.line, character: p.character, length: v.length });
+      }
+    }
+  }
+
+
+  // ---- imports (for constants kept in other files) ----
+  if (ctx.project && code.includes("import")) {
+    for (const m of code.matchAll(/\bimport\s+(?:type\s+)?([^;'"`]*?)\s*from\s*(["'])([^"'\n]+)\2/g)) {
+      const clause = m[1].trim();
+      const named = /\{([^}]*)\}/.exec(clause);
+      const def = /^([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause);
+      const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+      if (def) f.imports[def[1]] = { spec: m[3], name: "default" };
+      if (ns) f.imports[ns[1]] = { spec: m[3], name: "*" };
+      if (named) {
+        for (const part of named[1].split(",")) {
+          const x = /^\s*(?:type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+          if (x) f.imports[x[2] || x[1]] = { spec: m[3], name: x[1] };
+        }
       }
     }
   }

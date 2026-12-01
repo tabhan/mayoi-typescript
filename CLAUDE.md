@@ -21,7 +21,7 @@ API routes (file convention, URL strings, middleware matchers, route-file hover)
 zones, the **Go to Medusa Definition** search box (types, then items), **Rebuild Index**, **Install Missing Language
 Servers**.
 
-Left out on purpose (README Limitations): names built at runtime, import-alias following, plugin packages in
+Left out on purpose (README Limitations): names built at runtime, following imports other than those of constants, plugin packages in
 `node_modules` other than `@medusajs/*`, core `middlewares` matchers, regex matchers, `[...slug]` matching, links and
 jobs as cursor targets (search box only), the dashboard's injection point of a zone (not reliably findable: the
 definition is the zone list of `@medusajs/admin-shared`), completion.
@@ -50,6 +50,12 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   (proxy) and only when the cursor could be on a name (`plausible`); lines over `MAX_LINE` and files over 2 MB are
   skipped; the proxy forwards at once and joins ours when the upstream answers (`UP_WAIT` 2.5 s, `OURS_WAIT` 3 s,
   inside Mayoi's 5 s budget); the upstream is restarted once.
+- **Packages** (`discover`): a package is indexed when its dependencies include `@medusajs/*` (recorded as a flag on the package),
+  and so is every workspace package those depend on (constants imported from them). The facts of one file are
+  gathered whatever the packages are: each kind of fact is gated by a cheap text test.
+- **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
+  workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
+  name (as before, except that a bare lower-case `resolve(name)` needs an own or imported constant).
 - Several servers (one per language) share the storage folder: the lease file `writer` picks the one that writes
   `items.json`; each builds its own index.
 

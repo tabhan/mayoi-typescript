@@ -42,7 +42,7 @@ function definitions(R, t) {
       const k = R.keys.get(t.name);
       if (!k) return [];
       const own = projectFirst(k.modules).concat(k.registers);
-      return uniq((own.length ? own : k.consts).map(loc));
+      return uniq((own.length ? own : k.consts).map(loc).concat(t.constLoc ? [loc(t.constLoc)] : []));
     }
     case "zone": {
       const z = R.zones.get(t.name);

@@ -98,7 +98,7 @@ for (const [label, withUpstream] of [["on its own", false], ["in front of typesc
       assert.deepEqual(await def(c, STEP, '"brand"', 3), ["apps/backend/src/modules/brand/index.ts:5"]);
       assert.deepEqual(await def(c, SUB, '"query"', 3), ["node_modules/@medusajs/utils/dist/common/container.js:3"]);
       assert.deepEqual(await def(c, ROUTE, "Modules.PRODUCT", 9), ["node_modules/@medusajs/product/dist/index.js:2"]);
-      same(withUpstream, await refs(c, STEP, '"brand"', 3), [STEP + ":6"]);
+      same(withUpstream, await refs(c, STEP, '"brand"', 3), [STEP + ":6", "apps/backend/src/workflows/steps/use-foo.ts:9"], "an imported constant under another name counts too");
       assert.match(await hover(c, STEP, '"brand"', 3), /Module service `BrandModuleService`/);
     });
 

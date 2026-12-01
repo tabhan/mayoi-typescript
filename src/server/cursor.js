@@ -31,7 +31,7 @@ function stringAt(strings, off) {
 }
 
 // {kind, ...} for the Medusa name under pos, or null.
-//   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name}, zone {name}, routeFile {route}
+//   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name, constLoc}, zone {name}, routeFile {route}
 function targetAt(text, pos, file, R) {
   const starts = lineStarts(text);
   if (pos.line >= starts.length) return null;
@@ -71,14 +71,21 @@ function targetAt(text, pos, file, R) {
   if (m && /^\s*\(/.test(right)) return { kind: "hook", name: word, recv: m[1], decl: false, file };
   const obj = /([A-Za-z_$][\w$]*)\s*\.\s*$/.exec(left);
   const next = /^\s*\.\s*([A-Za-z_$][\w$]*)/.exec(right);
+  // resolve(CONST) and resolve(Consts.KEY): a constant that holds a container key
+  const inResolve = /\.\s*resolve\s*(?:<[^()=;]*>)?\s*\(\s*(?:[\w$]+\s*\.\s*)*$/.test(left) && !/(?:path|require|Promise|posix|win32)\s*\.\s*resolve\s*\(\s*$/.test(left) && /^\s*[),]/.test(right.replace(/^\s*\.\s*[\w$]+/, ""));
   const keyOf = (o, p) => {
     const key = o + "." + p;
     const c = R.lookupConst(key, file);
     if (!c) return null;
     if (/Events$/.test(o)) return { kind: "event", name: c.value };
     if (o === "Modules" || o === "ContainerRegistrationKeys") return { kind: "key", name: c.value };
+    if (inResolve && !c.core) return { kind: "key", name: c.value, constLoc: c };
     return null;
   };
+  if (inResolve && !obj && !next && (/^[A-Z][A-Z0-9_]+$/.test(word) || (R.lookupConst(word, file) || {}).file === file)) {
+    const c = R.lookupConst(word, file);
+    if (c && !c.core) return { kind: "key", name: c.value, constLoc: c };
+  }
   if (obj) {
     const t = keyOf(obj[1], word);
     if (t) return t;

@@ -70,10 +70,17 @@ function subdirs(d) {
   } catch (e) { return []; }
 }
 
-const dependsOnMedusa = (j) => !!j && ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
-  .some((k) => j[k] && Object.keys(j[k]).some((n) => n.startsWith("@medusajs/")));
+const DEP_KEYS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+const depNames = (j) => (j ? DEP_KEYS.flatMap((k) => Object.keys(j[k] || {})) : []);
+// What a package works with, from its dependencies.
+const markersOf = (j) => {
+  const names = depNames(j);
+  return {
+    medusa: names.some((n) => n.startsWith("@medusajs/")),
+  };
+};
 
-// The packages of the project with Medusa code: [{dir, src}] (src: its source folder, when it has one).
+// The packages of the project that the plugin indexes: [{dir, src, name, ...the flags of markersOf}] (src: its source folder).
 function discover(root) {
   const candidates = new Set([root]);
   const ws = readText(path.join(root, "pnpm-workspace.yaml"));
@@ -84,14 +91,26 @@ function discover(root) {
     if (g.startsWith("!")) continue;
     for (const d of expand(root, g)) candidates.add(d);
   }
-  const out = [];
+  const all = [];
   for (const dir of candidates) {
     const j = readJson(path.join(dir, "package.json"));
-    if (!dependsOnMedusa(j)) continue;
+    if (!j) continue;
     const src = path.join(dir, "src");
-    try { if (fs.statSync(src).isDirectory()) out.push({ dir, src }); } catch (e) { /* no src */ }
+    let hasSrc = false;
+    try { hasSrc = fs.statSync(src).isDirectory(); } catch (e) { /* no src */ }
+    if (hasSrc) all.push(Object.assign({ dir, src, name: j.name || "", deps: depNames(j) }, markersOf(j)));
   }
-  return out;
+  // The packages with code the plugin knows, and the workspace packages they depend on (the constants that those
+  // import live there).
+  const out = all.filter((p) => p.medusa);
+  const names = new Map(all.filter((p) => p.name).map((p) => [p.name, p]));
+  for (let i = 0; i < out.length; i++) {
+    for (const d of out[i].deps) {
+      const p = names.get(d);
+      if (p && !out.includes(p)) out.push(p);
+    }
+  }
+  return out.map((p) => { const { deps, ...rest } = p; return rest; });
 }
 
 // The real folders of the installed @medusajs packages, as the project's packages see them.
@@ -176,6 +195,7 @@ class Index {
     this.facts = new Map(); // file -> facts
     this.pkgs = [];
     this.srcDirs = [];
+    this.pkgDirs = new Map(); // package name -> folder
     this.zoneFile = null;
     this.zoneLocs = new Map(); // zone name -> {file, line, character, length}
     this._r = null;
@@ -257,6 +277,7 @@ class Index {
     });
     this.pkgs = pkgs;
     this.srcDirs = srcDirs;
+    this.pkgDirs = new Map(pkgs.filter((p) => p.name).map((p) => [p.name, p.dir]));
     this.zoneFile = zoneFile;
     this.zoneLocs = zoneFile ? scanZones(zoneFile) : new Map();
     this.facts = facts;
@@ -339,10 +360,49 @@ function resolve(index) {
   for (const f of index.facts.values()) {
     for (const c of f.consts) addConst(c.key, { value: c.value, file: f.file, line: c.line, character: c.character, core: f.core });
   }
+  // Where an import of file leads: {file} (a file of the index, or null for a barrel) and {dir} to search under.
+  const EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
+  const targets = new Map();
+  const targetOf = (file, local) => {
+    const k = file + "\0" + local;
+    if (targets.has(k)) return targets.get(k);
+    const f = index.facts.get(file);
+    const imp = f && f.imports[local];
+    let t = null;
+    if (imp) {
+      if (imp.spec.startsWith(".")) {
+        const base = path.resolve(path.dirname(file), imp.spec);
+        const stem = base.replace(/\.[cm]?[jt]sx?$/, "");
+        const hit = [base].concat(EXTS.map((e) => stem + e), EXTS.map((e) => path.join(base, "index" + e))).find((c) => index.facts.has(c));
+        t = { name: imp.name, file: hit || null, dir: hit && path.basename(hit).startsWith("index.") ? path.dirname(hit) : hit ? null : base };
+      } else {
+        let best = null;
+        for (const [name, dir] of index.pkgDirs) {
+          if ((imp.spec === name || imp.spec.startsWith(name + "/")) && (!best || name.length > best[0].length)) best = [name, dir];
+        }
+        if (best) t = { name: imp.name, file: null, dir: best[1] };
+      }
+    }
+    targets.set(k, t);
+    return t;
+  };
+  const inside = (e, t) => (t.file && e.file === t.file) || (t.dir && e.file.startsWith(t.dir + path.sep));
+  // The constant a name stands for in a file: its own, then the one it imports (the same workspace), then any of that name.
   const lookupConst = (key, file) => {
     const list = consts.get(key);
-    if (!list) return null;
-    return list.find((x) => x.file === file) || list[0];
+    const own = list && list.find((x) => x.file === file);
+    if (own) return own;
+    const dot = key.indexOf(".");
+    const local = dot < 0 ? key : key.slice(0, dot);
+    const t = targetOf(file, local);
+    if (t) {
+      const rest = dot < 0 ? "" : key.slice(dot + 1);
+      const k2 = t.name === "*" ? rest : t.name + (rest ? "." + rest : "");
+      const l2 = k2 && consts.get(k2);
+      const hit = l2 && (l2.find((x) => t.file && x.file === t.file) || l2.find((x) => inside(x, t)));
+      if (hit) return hit;
+    }
+    return list ? list[0] : null;
   };
   // Event names that the framework builds from entity names.
   for (const f of index.facts.values()) {
@@ -404,7 +464,15 @@ function resolve(index) {
       if (name) keyOf(name).modules.push(loc(f, m, { service: m.service }));
     }
     for (const r of f.registers) keyOf(r.name).registers.push(loc(f, r));
-    for (const r of f.resolves) { const n = val(r, f.file); if (n) keyOf(n).uses.push(loc(f, r)); }
+    for (const r of f.resolves) {
+      // A bare name must be a constant of this file, an imported one or an UPPER_CASE name: `resolve(name)` is a variable.
+      let n;
+      if (r.lit === undefined && !r.ref.includes(".") && !/^[A-Z][A-Z0-9_]+$/.test(r.ref)) {
+        const c = lookupConst(r.ref, f.file);
+        n = c && (c.file === f.file || targetOf(f.file, r.ref)) ? c.value : null;
+      } else n = val(r, f.file);
+      if (n) keyOf(n).uses.push(loc(f, r));
+    }
     for (const z of f.zones) add(widgets, z.lit, loc(f, z));
     for (const u of f.urls) urls.push(loc(f, u, { value: u.value, matcher: u.matcher }));
     for (const s of f.strs) add(strs, s.value, loc(f, s));

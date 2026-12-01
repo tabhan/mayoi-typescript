@@ -108,11 +108,20 @@ zone is on the admin page; **Go to Definition** opens its place in the list of z
 (where the dashboard itself injects a zone is not something that can be found reliably, so it does not); **Find
 References** lists every widget of the project that uses the zone.
 
+### Container keys kept in constants
+
+`container.resolve(FOO_MODULE)`, `Module(FOO_MODULE, ...)` and `resolve(keys.FOO_MODULE)` work when the constant is an
+exported string (`export const FOO_MODULE = "foo"`), also one imported from another file, another workspace package or
+under another name (`import { FOO_MODULE as FOO }`). On the constant in `resolve(...)`, **Go to Definition** opens the
+module (or the other place that defines the key) first and the constant second. A bare lower-case name in
+`resolve(name)` counts only when it is a constant of that file or one it imports (a function parameter of the same
+name as some constant elsewhere is not a key).
+
 ### Go to Medusa Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
 workflows, steps, workflow hooks, events, API routes, modules and container keys, admin widget zones, subscribers,
-links (`defineLink`) and scheduled jobs. Framework entries open the original TypeScript when the package ships its
+links (`defineLink`), scheduled jobs. Framework entries open the original TypeScript when the package ships its
 source and a source map points to it, and the compiled `.js` otherwise.
 
 ### Rebuild Index
@@ -124,8 +133,8 @@ server running, the command builds the index itself and says so in the plugin lo
 ## Limitations
 
 - **Read from files only.** Names built at runtime (a computed event name, a workflow id taken from a variable that
-  is not a constant in the source) are not found. Constants are followed within the index by name, not through
-  import aliases.
+  is not a constant in the source) are not found. A constant is followed through imports (a
+  file, a workspace package, a renamed or namespace import); other imports are not.
 - **Hooks are matched by the variable name** of the workflow (`createBrandWorkflow.hooks.x`); a workflow imported
   under another name is matched by the hook name alone.
 - **Packages in `node_modules` other than `@medusajs/*`** (Medusa plugins, `.medusa/server` builds) are not indexed.
