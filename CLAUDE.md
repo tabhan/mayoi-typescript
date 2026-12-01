@@ -50,9 +50,16 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   (proxy) and only when the cursor could be on a name (`plausible`); lines over `MAX_LINE` and files over 2 MB are
   skipped; the proxy forwards at once and joins ours when the upstream answers (`UP_WAIT` 2.5 s, `OURS_WAIT` 3 s,
   inside Mayoi's 5 s budget); the upstream is restarted once.
-- **Packages** (`discover`): a package is indexed when its dependencies include `@medusajs/*` (recorded as a flag on the package),
+- **Packages** (`discover`): a package is indexed when its dependencies include `@medusajs/*` or `payload`/`@payloadcms/*` (each
+  recorded as a flag on the package),
   and so is every workspace package those depend on (constants imported from them). The facts of one file are
   gathered whatever the packages are: each kind of fact is gated by a cheap text test.
+- **Payload** (`extract.js`, `payloadDefs`/`payloadUses`): a definition is a `slug:` property of an object that is
+  typed (`: CollectionConfig =`, `satisfies`/`as`, return type of the function or arrow, a wrapper call around it), an
+  item of `collections:`/`globals:` or the argument of a local function declared to return one (found with
+  `container()` and `directProps()` of `lex.js`, which look at bracket structure only). Uses are `collection:`,
+  `relationTo:`, the slug of `*Global*({ slug })` calls and REST strings (`payloadApi`: the segment after `/api`).
+  A string is answered only when it is a defined slug and sits after one of those keys.
 - **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
   workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
   name (as before, except that a bare lower-case `resolve(name)` needs an own or imported constant).

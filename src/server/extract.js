@@ -1,7 +1,7 @@
 // What one file says about Medusa: facts with raw expressions ({lit} or {ref}); the index joins them
 // across files (names that are constants resolve there). Reads text only, never runs it.
 "use strict";
-const { lex, bare, matchClose } = require("./lex");
+const { lex, bare, matchClose, container, directProps } = require("./lex");
 const { lineStarts, positionAt } = require("./text");
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -19,7 +19,7 @@ function blank(ctx) {
   return {
     file: ctx.file, core: !!ctx.core, consts: [], arrays: {}, builders: [], workflows: [], steps: [], hooks: [], handlers: [], emits: [], subs: [],
     subscriber: null, job: null, links: [], modules: [], registers: [], resolves: [], zones: [], matchers: [], urls: [], strs: [], route: null,
-    imports: {},
+    imports: {}, payloadDefs: [], payloadUses: [],
   };
 }
 
@@ -359,6 +359,146 @@ function extract(text, ctx) {
           const x = /^\s*(?:type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
           if (x) f.imports[x[2] || x[1]] = { spec: m[3], name: x[1] };
         }
+      }
+    }
+  }
+
+  // The number of items of the array between a and cl (not counting spreads, which add to d.spread).
+  function countItems(a, cl, d) {
+    const b = bareOf().slice(a + 1, cl);
+    let depth = 0, from = 0, n = 0;
+    const item = (x) => {
+      const tx = b.slice(from, x).trim();
+      if (!tx) return;
+      if (tx.startsWith("...")) d.spread = (d.spread || 0) + 1; else n++;
+    };
+    for (let k = 0; k < b.length; k++) {
+      const ch = b[k];
+      if (ch === "{" || ch === "[" || ch === "(") depth++;
+      else if (ch === "}" || ch === "]" || ch === ")") depth--;
+      else if (ch === "," && depth === 0) { item(k); from = k + 1; }
+    }
+    item(b.length);
+    return n;
+  }
+
+  // ---- Payload collections and globals ----
+  if (ctx.project && code.includes("slug") && (code.includes("CollectionConfig") || code.includes("GlobalConfig") || /\b(?:collections|globals)\s*:\s*\[/.test(code))) {
+    const re = /\bslug\s*:\s*/g;
+    let m;
+    const seen = new Set();
+    while ((m = re.exec(code))) {
+      const e = expr(m.index + m[0].length);
+      if (!e) continue;
+      const o = container(bareOf(), m.index);
+      if (o < 0 || code[o] !== "{" || seen.has(o)) continue;
+      const before = code.slice(Math.max(0, o - 240), o);
+      const close = matchClose(bareOf(), o);
+      let kind = null;
+      let t = /:\s*(Collection|Global)Config\b[^=;{}]*=\s*[\w$.\s<>()]*$/.exec(before);
+      if (t) kind = t[1];
+      if (!kind && close > 0) {
+        t = /^\s*(?:as|satisfies)\s+(Collection|Global)Config\b/.exec(code.slice(close + 1, close + 60));
+        if (t) kind = t[1];
+      }
+      if (!kind) {
+        // return { ... } in a function declared to return one, or an arrow function: (...): GlobalConfig => ({ ... })
+        t = /(?:\breturn\s*\(?|=>\s*\(?)\s*$/.exec(before);
+        if (t) {
+          const at = o - (before.length - t.index);
+          if (t[0].startsWith("return")) {
+            const fn = container(bareOf(), at);
+            const sig = fn >= 0 ? code.slice(Math.max(0, fn - 160), fn) : "";
+            const r = /:\s*(?:Promise\s*<\s*)?(Collection|Global)Config\b\s*>?\s*(?:=>\s*)?$/.exec(sig);
+            if (r) kind = r[1];
+          } else {
+            const r = /:\s*(Collection|Global)Config\b\s*$/.exec(code.slice(Math.max(0, at - 120), at));
+            if (r) kind = r[1];
+          }
+        }
+      }
+      if (!kind) {
+        const up = container(bareOf(), o);
+        if (up >= 0 && code[up] === "[") {
+          const w = /\b(collections|globals)\s*:\s*$/.exec(code.slice(Math.max(0, up - 40), up));
+          if (w) kind = w[1] === "collections" ? "Collection" : "Global";
+        }
+      }
+      if (!kind) continue;
+      seen.add(o);
+      let fields = null, spread = 0;
+      if (close > 0) {
+        const props = directProps(code, bareOf(), o, close);
+        const fp = props.get("fields");
+        if (fp && fp.value >= 0) {
+          let a = fp.value;
+          while (a < code.length && /\s/.test(code[a])) a++;
+          if (code[a] === "[") {
+            const cl = matchClose(bareOf(), a);
+            if (cl > 0) { const d = { spread: 0 }; fields = countItems(a, cl, d); spread = d.spread; }
+          }
+        }
+      }
+      f.payloadDefs.push({ kind: kind.toLowerCase(), slug: strip(e), line: e.line, character: e.character, length: e.length || 0, fields, spread, start: o });
+    }
+  }
+  // A local function declared to return a collection or global config, called with an object: its slug is a definition.
+  if (ctx.project && code.includes("slug") && /\)\s*:\s*(?:Collection|Global)Config\b/.test(code)) {
+    const fre = /(?:\bfunction\s+([\w$]+)|\b(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?)\s*(?:<[^>()]*>)?\s*\((?:[^()]|\([^()]*\))*\)\s*:\s*(Collection|Global)Config\b/g;
+    let fm;
+    while ((fm = fre.exec(code))) {
+      const name = fm[1] || fm[2];
+      const kind = fm[3].toLowerCase();
+      const call = new RegExp("(?<![\\w$.])" + name.replace(/\$/g, "\\$") + "\\s*\\(\\s*\\{", "g");
+      let cm;
+      while ((cm = call.exec(code))) {
+        const o = cm.index + cm[0].length - 1;
+        if (o === fm.index) continue;
+        const close = matchClose(bareOf(), o);
+        if (close < 0) continue;
+        const sp = directProps(code, bareOf(), o, close).get("slug");
+        if (!sp || sp.value < 0) continue;
+        const e = expr(sp.value);
+        if (!e || f.payloadDefs.some((d) => d.start === o)) continue;
+        f.payloadDefs.push({ kind, slug: strip(e), line: e.line, character: e.character, length: e.length || 0, fields: null, spread: 0, start: o });
+        const fp = directProps(code, bareOf(), o, close).get("fields");
+        if (fp && fp.value >= 0) {
+          let a = fp.value;
+          while (a < code.length && /\s/.test(code[a])) a++;
+          if (code[a] === "[") {
+            const cl = matchClose(bareOf(), a);
+            if (cl > 0) f.payloadDefs[f.payloadDefs.length - 1].fields = countItems(a, cl, f.payloadDefs[f.payloadDefs.length - 1]);
+          }
+        }
+      }
+    }
+  }
+  // Uses: collection: "x", relationTo: "x" or ["x", "y"], and the slug of the global operations.
+  if (ctx.project && (code.includes("collection") || code.includes("relationTo") || code.includes("Global"))) {
+    const add = (from, via) => {
+      let a = from;
+      while (a < code.length && /\s/.test(code[a])) a++;
+      if (code[a] === "[") {
+        const cl = matchClose(bareOf(), a);
+        for (const s of strings) {
+          if (s.start > a && s.end < (cl < 0 ? a + 1000 : cl) && s.quote !== "`") {
+            const p = at(s.start + 1);
+            f.payloadUses.push({ via, lit: s.value, line: p.line, character: p.character, length: s.value.length });
+          }
+        }
+        return;
+      }
+      const e = expr(a);
+      if (e) f.payloadUses.push(Object.assign(strip(e), { via }));
+    };
+    for (const m of code.matchAll(/\b(collection|relationTo)\s*:\s*/g)) add(m.index + m[0].length, m[1]);
+    if (code.includes("Global")) {
+      for (const m of code.matchAll(/\b\w*Global\w*\s*(?:<[^()=;]*>)?\s*\(\s*\{/g)) {
+        const o = m.index + m[0].length - 1;
+        const close = matchClose(bareOf(), o);
+        if (close < 0) continue;
+        const sp = directProps(code, bareOf(), o, close).get("slug");
+        if (sp && sp.value >= 0) add(sp.value, "global");
       }
     }
   }

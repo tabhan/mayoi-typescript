@@ -135,4 +135,47 @@ function matchClose(text, open) {
   return -1;
 }
 
-module.exports = { lex, bare, matchClose };
+// The index of the bracket that holds offset off (bare text): the nearest opener before it that is not closed, or -1.
+// Looks back at most 20,000 characters.
+function container(text, off) {
+  let depth = 0;
+  for (let i = off - 1, n = 0; i >= 0 && n < 20000; i--, n++) {
+    const c = text[i];
+    if (c === "}" || c === "]" || c === ")") depth++;
+    else if (c === "{" || c === "[" || c === "(") {
+      if (depth === 0) return i;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+// The direct properties of the object that opens at open and closes at close: Map name -> {at (offset of the key),
+// value (offset of the value, or -1 for a shorthand)}. code holds the keys, bare gives the brackets.
+function directProps(code, bareText, open, close) {
+  const out = new Map();
+  const key = /\s*(?:([A-Za-z_$][\w$]*)|"([^"\n]*)"|'([^'\n]*)')\s*(:)?/y;
+  let depth = 0, expect = true;
+  for (let i = open + 1; i < close;) {
+    const c = bareText[i];
+    if (c === "{" || c === "[" || c === "(") { depth++; i++; continue; }
+    if (c === "}" || c === "]" || c === ")") { depth--; i++; continue; }
+    if (depth !== 0) { i++; continue; }
+    if (c === ",") { expect = true; i++; continue; }
+    if (expect && c > " ") {
+      key.lastIndex = i;
+      const m = key.exec(code);
+      expect = false;
+      if (m) {
+        const name = m[1] || m[2] || m[3];
+        if (!out.has(name)) out.set(name, { at: i, value: m[4] ? m.index + m[0].length : -1 });
+        i = m.index + m[0].length;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out;
+}
+
+module.exports = { lex, bare, matchClose, container, directProps };

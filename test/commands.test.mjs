@@ -25,7 +25,7 @@ test("Go to Medusa Definition in a folder never opened: builds the index, then t
   const types = mayoi.picks[0].items;
   assert.equal(types[0].label, "All types");
   assert.deepEqual(types.slice(1).map((t) => t.label), ["Workflows", "Steps", "Workflow hooks", "Events", "API routes", "Modules and container keys",
-    "Admin widget zones", "Subscribers", "Links", "Scheduled jobs"]);
+    "Admin widget zones", "Subscribers", "Links", "Scheduled jobs", "Payload collections", "Payload globals"]);
   assert.deepEqual(mayoi.picks[1].items.map((i) => i.label), ["create-brand", "create-products"]);
   assert.deepEqual(mayoi.opened, [{ path: "apps/backend/src/workflows/create-brand.ts", line: 9 }]);
   assert.ok(mayoi.logs.some((l) => /^Go to Medusa Definition: 2 items; list \d+ ms, items \d+ ms/.test(l)), mayoi.logs.join("\n"));

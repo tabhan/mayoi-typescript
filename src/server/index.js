@@ -77,6 +77,7 @@ const markersOf = (j) => {
   const names = depNames(j);
   return {
     medusa: names.some((n) => n.startsWith("@medusajs/")),
+    payload: names.some((n) => n === "payload" || n.startsWith("@payloadcms/")),
   };
 };
 
@@ -102,7 +103,7 @@ function discover(root) {
   }
   // The packages with code the plugin knows, and the workspace packages they depend on (the constants that those
   // import live there).
-  const out = all.filter((p) => p.medusa);
+  const out = all.filter((p) => p.medusa || p.payload);
   const names = new Map(all.filter((p) => p.name).map((p) => [p.name, p]));
   for (let i = 0; i < out.length; i++) {
     for (const d of out[i].deps) {
@@ -158,6 +159,13 @@ function routeUrl(apiDir, file) {
 function segments(url) {
   const u = url.replace(/^https?:\/\/[^/\s]+/, "").replace(/^\$\{[^}]*\}(?=\/)/, "").replace(/[?#].*$/, "").replace(/\$\{[^}]*\}/g, ":_");
   return u.split("/").filter(Boolean).map((s) => (s === "*" || (s.startsWith(":") && !s.startsWith(":_")) ? s : s.includes(":_") ? ":_" : s));
+}
+
+// The slug of the Payload collection or global that a REST URL names: /api/pages, /cms/api/pages/${id}, /api/globals/site.
+function payloadApi(url) {
+  const u = url.replace(/^https?:\/\/[^/\s]+/, "").replace(/\$\{[^}]*\}/g, ":_");
+  const m = /\/api\/(?:globals\/)?([A-Za-z][\w-]*)(?=$|[/?#])/.exec(u);
+  return m ? m[1] : null;
 }
 
 // Routes that a URL string (or a middleware matcher, with its wildcards) can reach: most literal segments first.
@@ -439,6 +447,8 @@ function resolve(index) {
   const add = (map, k, v) => { (map.get(k) || map.set(k, []).get(k)).push(v); };
   const keyOf = (name) => keys.get(name) || keys.set(name, { name, modules: [], registers: [], consts: [], uses: [] }).get(name);
   const routes = [], subscribers = [], jobs = [], links = [], urls = [], widgets = new Map(), strs = new Map();
+  const collections = new Map();
+  const coll = (slug) => collections.get(slug) || collections.set(slug, { slug, kind: "collection", defs: [], uses: [] }).get(slug);
   for (const f of index.facts.values()) {
     for (const w of f.workflows) {
       const id = val(w.id, f.file);
@@ -476,6 +486,13 @@ function resolve(index) {
     for (const z of f.zones) add(widgets, z.lit, loc(f, z));
     for (const u of f.urls) urls.push(loc(f, u, { value: u.value, matcher: u.matcher }));
     for (const s of f.strs) add(strs, s.value, loc(f, s));
+    for (const d of f.payloadDefs) {
+      const slug = val(d.slug, f.file);
+      if (!slug) continue;
+      const c = coll(slug);
+      c.kind = d.kind;
+      c.defs.push(loc(f, d, { fields: d.fields, spread: d.spread, kind: d.kind }));
+    }
     if (f.route && f.route.methods.length) {
       const first = f.route.methods[0];
       routes.push({ url: f.route.url, segs: segments(f.route.url), methods: f.route.methods, file: f.file, line: first.line, character: first.character, core: !!f.core });
@@ -487,13 +504,29 @@ function resolve(index) {
       for (const c of list) keyOf(c.value).consts.push({ file: c.file, line: c.line, character: c.character, length: k.length - key.length - 1, core: c.core, const: k });
     }
   }
+  // Uses of Payload collections: needs every definition first.
+  for (const f of index.facts.values()) {
+    for (const u of f.payloadUses) {
+      const n = val(u, f.file);
+      const c = n && collections.get(n);
+      if (c) c.uses.push(loc(f, u));
+    }
+    for (const u of f.urls) {
+      const n = payloadApi(u.value);
+      const c = n && collections.get(n);
+      if (c) c.uses.push(loc(f, u));
+    }
+  }
   routes.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
   const zones = new Map();
   for (const [name, l] of index.zoneLocs) zones.set(name, { name, decl: l, uses: [] });
   for (const [name, list] of widgets) (zones.get(name) || zones.set(name, { name, decl: null, uses: [] }).get(name)).uses.push(...list);
   const counts = { event: events.size, workflow: workflows.size, step: steps.size, hook: hooks.size, route: routes.length,
-    key: keys.size, zone: zones.size, subscriber: subscribers.length, job: jobs.length, link: links.length };
-  return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst };
+    key: keys.size, zone: zones.size, subscriber: subscribers.length, job: jobs.length, link: links.length,
+    collection: [...collections.values()].filter((c) => c.defs.length && c.kind === "collection").length,
+    global: [...collections.values()].filter((c) => c.defs.length && c.kind === "global").length };
+  return { consts, events, workflows, steps, hooks, handlers, keys, routes, zones, subscribers, jobs, links, urls, strs, counts, lookupConst,
+    collections };
 }
 
-module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones };
+module.exports = { Index, discover, matchRoutes, segments, routeUrl, pnpmGlobs, scanZones, payloadApi };

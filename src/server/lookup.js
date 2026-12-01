@@ -48,6 +48,10 @@ function definitions(R, t) {
       const z = R.zones.get(t.name);
       return z && z.decl ? [loc(z.decl)] : [];
     }
+    case "collection": {
+      const c = R.collections.get(t.name);
+      return c ? uniq(c.defs.map(loc)) : [];
+    }
     default: return [];
   }
 }
@@ -90,6 +94,10 @@ function references(R, t) {
     case "zone": {
       const z = R.zones.get(t.name);
       return z ? uniq(z.uses.map(loc)) : [];
+    }
+    case "collection": {
+      const c = R.collections.get(t.name);
+      return c ? uniq(c.uses.map(loc)) : [];
     }
     default: return [];
   }
@@ -160,6 +168,15 @@ function hover(R, t, root) {
       const z = R.zones.get(t.name);
       if (!z) return "**Admin widget zone** `" + t.name + "`\n\nNot a zone of this Medusa version.";
       return "**Admin widget zone** `" + t.name + "`\n\nInjects a widget into " + describeZone(t.name) + ".\n\n" + z.uses.length + " widget" + (z.uses.length === 1 ? "" : "s") + " in the source" + (z.uses.length ? ":\n" + list(z.uses) : "");
+    }
+    case "collection": {
+      const c = R.collections.get(t.name);
+      if (!c || !c.defs.length) return null;
+      const d = c.defs[0];
+      const n = d.fields === null || d.fields === undefined ? "" : d.fields + " field" + (d.fields === 1 ? "" : "s") + (d.spread ? " and spreads" : "");
+      let s = "**Payload " + c.kind + "** `" + t.name + "`\n\nDefined in `" + rel(d) + "`" + (n ? ", " + n : "");
+      s += "\n\n" + c.uses.length + " use" + (c.uses.length === 1 ? "" : "s") + " in the source" + (c.uses.length ? ":\n" + list(c.uses) : "");
+      return s;
     }
     default: return null;
   }

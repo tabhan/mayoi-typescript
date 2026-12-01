@@ -7,6 +7,7 @@ const { original } = require("./sourcemap");
 const KINDS = [
   ["workflow", "Workflows"], ["step", "Steps"], ["hook", "Workflow hooks"], ["event", "Events"], ["route", "API routes"],
   ["module", "Modules and container keys"], ["zone", "Admin widget zones"], ["subscriber", "Subscribers"], ["link", "Links"], ["job", "Scheduled jobs"],
+  ["collection", "Payload collections"], ["global", "Payload globals"],
 ];
 
 function items(R, root) {
@@ -41,6 +42,12 @@ function items(R, root) {
   for (const s of R.subscribers) add("subscriber", path.basename(s.file).replace(/\.[^.]+$/, ""), "subscriber of " + (s.events.join(", ") || "?"), s, s.core);
   for (const l of R.links) add("link", l.name, "link", l, l.core);
   for (const j of R.jobs) add("job", j.name, "job " + (j.schedule || ""), j, j.core);
+  for (const c of R.collections.values()) {
+    if (!c.defs.length) continue;
+    const d = c.defs[0];
+    const n = d.fields === null || d.fields === undefined ? "" : ", " + d.fields + " field" + (d.fields === 1 ? "" : "s");
+    add(c.kind === "global" ? "global" : "collection", c.slug, "Payload " + c.kind + n + ", " + c.uses.length + " use" + (c.uses.length === 1 ? "" : "s"), d, false);
+  }
   const order = new Map(KINDS.map(([k], i) => [k, i]));
   out.sort((a, b) => order.get(a.kind) - order.get(b.kind) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
   return out;

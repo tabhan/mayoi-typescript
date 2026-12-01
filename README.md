@@ -117,11 +117,25 @@ module (or the other place that defines the key) first and the constant second. 
 `resolve(name)` counts only when it is a constant of that file or one it imports (a function parameter of the same
 name as some constant elsewhere is not a key).
 
+### Payload collections and globals
+
+Collections and globals are the objects typed `CollectionConfig` or `GlobalConfig` (a typed constant, a function that
+returns one, `as` or `satisfies`, a wrapper such as `const c: CollectionConfig = withHint({ ... })`), the items of
+`collections: [...]` and `globals: [...]`, and an object given to a local function declared to return one. The `slug`
+may be a constant, also an imported one.
+
+| Under the cursor | Go to Definition | References | Hover |
+| --- | --- | --- | --- |
+| A slug string in `collection: "x"`, `relationTo: "x"` or `relationTo: ["x", "y"]`, `slug: "x"` (a collection's own, `findGlobal({ slug })`), `collections: [...]` | The `slug:` of the collection | Every such string, and REST URLs | File, number of fields, uses |
+| A REST URL string, `"/api/x"`, `` `${base}/api/x/${id}` ``, `"/api/globals/x"` | As above (not a Medusa route) | As above | As above |
+
+Only slugs that a definition declares are answered, so ordinary strings stay with typescript-language-server.
+
 ### Go to Medusa Definition
 
 The command opens a box of types (with counts), then a search box over what the index holds of that type:
 workflows, steps, workflow hooks, events, API routes, modules and container keys, admin widget zones, subscribers,
-links (`defineLink`), scheduled jobs. Framework entries open the original TypeScript when the package ships its
+links (`defineLink`), scheduled jobs, Payload collections and Payload globals. Framework entries open the original TypeScript when the package ships its
 source and a source map points to it, and the compiled `.js` otherwise.
 
 ### Rebuild Index
@@ -146,6 +160,9 @@ server running, the command builds the index itself and says so in the plugin lo
   not, so definitions there open the compiled `.js`.
 - **Regular-expression matchers** in `middlewares.ts` and catch-all routes (`[...slug]`) are not matched as routes.
 - Links and scheduled jobs appear in **Go to Medusa Definition** only; the cursor does not act on them.
+- **Payload**: only configs written in source are seen: a collection whose slug comes from a parameter or is built
+  at runtime, or a config object that no type, array or local factory marks, is not. Fields are counted, not listed.
+  Admin URLs of Payload (`/admin/collections/x`) are not followed.
 - Mayoi runs one server per language, so a project with `.ts`, `.js` and `.tsx` files starts up to three servers,
   each building its own index (about a second on a large monorepo).
 - Windows local folders use `localResolve`, which is written for them but has not been tried on a real Windows host.

@@ -3,6 +3,7 @@
 const { lex } = require("./lex");
 const { lineStarts, offsetAt } = require("./text");
 const { METHODS } = require("./extract");
+const { payloadApi } = require("./index");
 
 const URL_STRING = /^(?:https?:\/\/[^/\s]+|\$\{[^}]*\})?\/[A-Za-z]/;
 const lexed = new Map(); // text -> {code, strings}, the last few
@@ -31,7 +32,8 @@ function stringAt(strings, off) {
 }
 
 // {kind, ...} for the Medusa name under pos, or null.
-//   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name, constLoc}, zone {name}, routeFile {route}
+//   event {name}, hook {name, recv, decl}, id {id}, url {value, matcher}, key {name, constLoc}, zone {name}, routeFile {route},
+//   collection {name}
 function targetAt(text, pos, file, R) {
   const starts = lineStarts(text);
   if (pos.line >= starts.length) return null;
@@ -47,7 +49,14 @@ function targetAt(text, pos, file, R) {
     if (/\bzone\s*:\s*(?:\[[^\]]*)?$/.test(before) && /^[a-z_]+(?:\.[a-z_]+)+$/.test(v)) return { kind: "zone", name: v };
     if (URL_STRING.test(v) && !s.value.includes("\n")) {
       if (/(?:from|import|require\s*\()\s*\(?\s*$/.test(before)) return null;
+      const slug = payloadApi(v);
+      const pc = slug && R.collections.get(slug);
+      if (pc && pc.defs.length) return { kind: "collection", name: slug };
       return { kind: "url", value: v, matcher: /\bmatcher\s*:\s*$/.test(before) };
+    }
+    if (/^[A-Za-z][\w-]*$/.test(v)) {
+      const pc = R.collections.get(v);
+      if (pc && pc.defs.length && /\b(?:collection|relationTo|slug|collections|globals)\s*:\s*(?:\[[^\]]*)?$/.test(before)) return { kind: "collection", name: v };
     }
     const eventCtx = /\b(?:eventName|event|name)\s*:\s*(?:\[[^\]]*)?$/.test(before) || /\.\s*(?:emit|subscribe)\s*\(\s*(?:\[\s*)?(?:\{\s*)?$/.test(before);
     if (/^[\w.:-]+$/.test(v)) {
