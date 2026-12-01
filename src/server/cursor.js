@@ -41,6 +41,12 @@ function featureStep(text, starts, line) {
   if (!m) return null;
   const fences = text.slice(0, a).match(/^[ \t]*(?:"""|```)/gm);
   if (fences && fences.length % 2) return null; // inside a doc string
+  // Below Feature: or Rule: and before the first scenario the text is prose.
+  for (let l = line - 1; l >= 0; l--) {
+    const t = text.slice(starts[l], starts[l + 1] - 1);
+    if (/^\s*(?:Feature|Ability|Business Need|Rule)\s*:/.test(t)) return null;
+    if (/^\s*(?:Background|Scenario|Scenario Outline|Scenario Template|Example|Examples|Scenarios)\s*:/.test(t)) break;
+  }
   return { text: m[3], line };
 }
 

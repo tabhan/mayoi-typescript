@@ -10,12 +10,12 @@ export const installed = spawnSync("sh", ["-c", "command -v typescript-language-
 
 // Defines a suite per way of running; body(get) gets {c, root, up} through get() once the server is initialized.
 // open: [[relativePath, languageId], ...] opened before the tests; prepare(root) may write files first.
-export function suites(name, { open, prepare, settings }, body) {
+export function suites(name, { open, prepare, settings, fixture }, body) {
   for (const [label, up] of [["on its own", false], ["in front of typescript-language-server", true]]) {
     describe(name + ", " + label, { skip: up && !installed ? "typescript-language-server is not installed" : false }, () => {
       const state = {};
       before(async () => {
-        state.root = fixtureCopy();
+        state.root = fixtureCopy(fixture);
         if (prepare) prepare(state.root);
         state.up = up;
         const launch = runServerResolver("tabhan-typescript.typescript", state.root, Object.assign(up ? {} : { path: "no-such-tsls" }, settings || {}));

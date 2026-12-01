@@ -28,13 +28,17 @@ const STEP_LINE = /^(\s*)(Given|When|Then|And|But|\*)\s+(\S.*?)\s*$/;
 // The step lines of a Gherkin file: {kw, text, line, character, length}. Doc strings and comments are left out.
 function extractFeature(text, ctx) {
   const f = blank(ctx);
-  let doc = null;
+  let doc = null, intro = false;
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const fence = /^\s*("""|```)/.exec(line);
     if (fence) { doc = doc === null ? fence[1] : doc === fence[1] ? null : doc; continue; }
     if (doc !== null || line.length > 1000) continue;
+    // The text below Feature: and Rule: is prose ("When I duplicate a product, ...") until the first scenario.
+    if (/^\s*(?:Feature|Ability|Business Need|Rule)\s*:/.test(line)) { intro = true; continue; }
+    if (/^\s*(?:Background|Scenario|Scenario Outline|Scenario Template|Example|Examples|Scenarios)\s*:/.test(line)) intro = false;
+    if (intro) continue;
     const m = STEP_LINE.exec(line);
     if (m) {
       const rest = line.slice(m[1].length + m[2].length);

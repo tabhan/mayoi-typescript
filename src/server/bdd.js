@@ -57,8 +57,9 @@ function globBase(glob) {
 // The string globs of defineBddConfig({features, steps}) in a config's text: {features: [], steps: []}.
 function configGlobs(text) {
   const out = { features: [], steps: [] };
-  const at = text.indexOf("defineBddConfig");
-  if (at < 0) return out;
+  const call = /defineBddConfig\s*\(/.exec(text);
+  if (!call) return out;
+  const at = call.index;
   const { code, strings } = lex(text);
   const open = code.indexOf("(", at);
   if (open < 0) return out;

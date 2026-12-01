@@ -1,0 +1,1 @@
+{ "name": "fixture/oro-steps", "autoload": { "psr-4": { "Acme\\": "src/Acme/" } } }
