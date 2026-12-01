@@ -46,3 +46,10 @@ test("source maps: a map whose original is missing keeps the compiled file", () 
   const dist = join(repo, "test/fixtures/medusa/node_modules/@medusajs/core-flows/dist/product/workflows/create-products.js");
   assert.ok(readFileSync(dist + ".map", "utf8").includes("create-products.ts"));
 });
+
+test("the lexer skips a regular expression with a quote inside a template's expression", () => {
+  const { strings } = lex("const q = (v) => `'${v.replace(/'/g, \"''\")}'`;\nGiven('after it', () => {});");
+  assert.deepEqual(strings.map((s) => s.value).filter((v) => v === "after it"), ["after it"]);
+  const div = lex("const a = `${x / 2}`; const b = 'q'; const c = `${y / 3}`;").strings.map((s) => s.value);
+  assert.deepEqual(div, ["${x / 2}", "q", "${y / 3}"], "a division is no regular expression");
+});

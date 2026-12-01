@@ -15,19 +15,33 @@ function skipTemplate(text, i) {
     if (c === "\\") { j += 2; continue; }
     if (c === "`") return j + 1;
     if (c === "$" && text[j + 1] === "{") {
-      let depth = 1;
+      let depth = 1, prev = "{";
       j += 2;
       while (j < n && depth) {
         const d = text[j];
-        if (d === "`") { j = skipTemplate(text, j); continue; }
+        if (d === "`") { j = skipTemplate(text, j); prev = "a"; continue; }
         if (d === "'" || d === '"') {
           let k = j + 1;
           while (k < n && text[k] !== d && text[k] !== "\n") k += text[k] === "\\" ? 2 : 1;
           j = k + 1;
+          prev = "a";
           continue;
+        }
+        // A regular expression literal in the expression may hold a quote: /'/g
+        if (d === "/" && text[j + 1] !== "/" && text[j + 1] !== "*" && REGEX_AFTER.has(prev)) {
+          let k = j + 1, cls = false;
+          const stop = Math.min(n, j + MAX_REGEX);
+          while (k < stop && text[k] !== "\n" && (cls || text[k] !== "/")) {
+            if (text[k] === "\\") k++;
+            else if (text[k] === "[") cls = true;
+            else if (text[k] === "]") cls = false;
+            k++;
+          }
+          if (k < stop && text[k] === "/") { j = k + 1; prev = "a"; continue; }
         }
         if (d === "{") depth++;
         else if (d === "}") depth--;
+        if (d > " ") prev = d;
         j++;
       }
       continue;

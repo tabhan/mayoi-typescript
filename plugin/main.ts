@@ -91,7 +91,7 @@ for (const name of ["editor.open", "editor.focus"] as const) {
     const root = await workspace.root();
     if (!root || !e.language || openedLanguages(root).has(e.language)) return;
     openedLanguages(root).add(e.language);
-    if (await medusaProject(root)) checkPrograms(false, e.language);
+    if (await jsProject(root)) checkPrograms(false, e.language);
   });
 }
 
@@ -318,16 +318,16 @@ async function check(ask: boolean, language: string) {
 }
 commands.register(PREFIX + ".installServers", () => checkPrograms(true));
 
-// Whether the folder looks like a Medusa project: a package.json that names @medusajs packages, or a workspace file
-// (the packages with Medusa code are found by the servers). Only there the plugin looks for its programs unasked.
+// Whether the folder looks like a JavaScript, TypeScript or PHP (Symfony, Oro) project: a package.json, a workspace
+// file or a composer.json. Only there the plugin looks for its programs unasked.
 const projects = new Map<string, Promise<boolean>>();
-function medusaProject(root: string): Promise<boolean> {
+function jsProject(root: string): Promise<boolean> {
   let c = projects.get(root);
   if (!c) {
     c = (async () => {
       try {
-        if (await workspace.stat(root + "/pnpm-workspace.yaml")) return true;
-        return (await workspace.readFile(root + "/package.json")).includes("@medusajs/");
+        for (const f of ["/package.json", "/pnpm-workspace.yaml", "/composer.json"]) if (await workspace.stat(root + f)) return true;
+        return false;
       } catch (e) { return false; }
     })();
     projects.set(root, c);
@@ -335,14 +335,14 @@ function medusaProject(root: string): Promise<boolean> {
   return c;
 }
 
-// As the plugin starts and as the window's folder changes: looks for the programs in a Medusa project.
+// As the plugin starts and as the window's folder changes: looks for the programs in a project.
 async function folderOpened() {
   const root = await workspace.root();
   if (!root) return;
   try {
     for (const d of await workspace.documents()) if (d.language) openedLanguages(root).add(d.language);
   } catch (e) { /* none open */ }
-  if (!(await medusaProject(root))) return;
+  if (!(await jsProject(root))) return;
   checkPrograms();
 }
 setTimeout(folderOpened, 2000);
