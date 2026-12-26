@@ -52,7 +52,7 @@ test("every contribution id, command and shortcut uses the plugin's prefix; main
   for (const id of ids) assert.ok(id.startsWith("tabhan-typescript."), id);
   for (const c of manifest.contributes.commands) assert.ok(c.title && c["title:zh-Hans"], c.id);
   const cmds = new Set(manifest.contributes.commands.map((c) => c.id));
-  assert.deepEqual([...cmds].sort(), ["tabhan-typescript.goToDefinition", "tabhan-typescript.installServers", "tabhan-typescript.rebuildIndex"]);
+  assert.deepEqual([...cmds].sort(), ["tabhan-typescript.goToDefinition", "tabhan-typescript.goToJsDefinition", "tabhan-typescript.installServers", "tabhan-typescript.rebuildIndex"]);
   for (const k of manifest.contributes.keybindings) assert.ok(cmds.has(k.command), k.command);
   assert.deepEqual(manifest.contributes.keybindings.map((k) => [k.key, k.mac]), [["ctrl+;", "cmd+;"], ["ctrl+alt+;", "cmd+alt+;"], ["ctrl+shift+;", "cmd+shift+;"], ["ctrl+alt+shift+;", "cmd+alt+shift+;"]]);
   assert.equal(statSync(join(repo, manifest.main)).isFile(), true);

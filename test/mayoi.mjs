@@ -3,7 +3,7 @@
 // Files and processes are those of this machine; window.pick goes through the same steps as
 // Mayoi's own (internal/plugin/prelude.js) and answers with what `mayoi.answers` holds.
 import { registerHooks } from "node:module";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 
@@ -64,6 +64,7 @@ console.log = (...a) => mayoi.logs.push(a.join(" "));
 export const commands = {
   register(id, fn) { commandFns.set(id, fn); return { dispose: () => commandFns.delete(id) }; },
   run: async (id, arg) => commandFns.get(id)?.(arg),
+  list: async () => [...commandFns.keys()].map((id) => ({ id, title: id })),
 };
 export const events = {
   on(name, fn) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); return { dispose: () => listeners.get(name).delete(fn) }; },
@@ -97,6 +98,21 @@ export const workspace = {
     try { const s = statSync(abs(path)); return { isDir: s.isDirectory(), size: s.size, mtime: Math.floor(s.mtimeMs) }; } catch (e) { return null; }
   },
   documents: async () => mayoi.documents,
+  // As Mayoi's, for a pattern naming a file: every file but those of installed packages.
+  async findFiles(glob) {
+    const name = glob.replace(/[{}]/g, "");
+    const out = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(join(mayoi.root, dir), { withFileTypes: true })) {
+        if (e.name === "node_modules" || e.name === ".git") continue;
+        const rel = dir ? dir + "/" + e.name : e.name;
+        if (e.isDirectory()) walk(rel);
+        else if (e.name === name) out.push(rel);
+      }
+    };
+    walk("");
+    return out;
+  },
 };
 export const window = {
   // As the prelude: the items are copied twice and serialised; the answer is the plugin's own item.

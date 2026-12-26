@@ -45,6 +45,11 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   the plugin and the resolver themselves (Mayoi takes no plugin setting from a folder, and reads none of SSH folders).
   Off: idle server, nothing stored or asked, commands say why. Never write that file, never ask.
 
+- Keys shared with tabhan-oro and tabhan-symfony (decided 2026-12-26): Mayoi gives a key to one plugin whatever the
+  folder, so the command is handed to the plugin the folder is for (`plugin/handoff.mjs`, `commands.run` of another
+  plugin's command; the one handed it never hands it on). A project the Oro plugin takes gets its search on
+  `cmd+;`; `goToJsDefinition` (`cmd+alt+;`) is always this plugin's. Rebuild Index runs every plugin that takes the folder.
+
 ## Packs added in 0.2.0 (decided 2026-12-01)
 
 - **Generic JS** (`js.js`, `jsnav.js`, targets in `cursor.js`): `stringTargetAt` (module-name strings, `routing.generate`,

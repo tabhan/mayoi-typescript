@@ -2,6 +2,8 @@
 // language server itself is in src/server (see scripts/build.mjs). Ids use PREFIX (./id.mjs).
 import { commands, events, process, settings, storage, window, workspace } from "mayoi";
 import { chosen } from "./active.mjs";
+import { appDirs } from "./apps.mjs";
+import { HANDED, handOff } from "./handoff.mjs";
 import { PREFIX } from "./id.mjs";
 import { LAUNCHER, RESOLVER, resolverArgs } from "./launch.mjs";
 import { createRunner } from "./node.mjs";
@@ -10,7 +12,8 @@ import { pickLarge, timer } from "./pick.mjs";
 import { CHECK, asked, forLanguage, missing, missingKey, npmError, report, shouldAsk, wanted } from "./programs.mjs";
 import { fileCache, hostOf, isMissing, parseDone, reaches, serversLikely } from "./reindex.mjs";
 
-type Place = { root: string; dir: string };
+// app: the project's folder below the opened one, with a slash ("" for that folder): the index's paths are in it.
+type Place = { root: string; dir: string; app: string };
 type Stat = { mtime: number; size: number };
 type Done = { token: string; ok: boolean; message: string };
 
@@ -35,6 +38,35 @@ async function off(root: string, what: string) {
   return true;
 }
 
+// The folder of the project below root: root itself when it has one of these files, else the first subfolder that
+// has a package.json or composer.json; null for none. The language server picks the same (src/resolver.js).
+async function appOf(root: string): Promise<string | null> {
+  if (await has(root, ["package.json", "pnpm-workspace.yaml", "composer.json"])) return "";
+  const dirs = (await appDirs(workspace, root, "package.json")).concat(await appDirs(workspace, root, "composer.json"));
+  dirs.sort((x: string, y: string) => x.split("/").length - y.split("/").length || (x < y ? -1 : x > y ? 1 : 0));
+  return dirs.length ? dirs[0] : null;
+}
+// Whether there is a package.json or workspace file, at the root or in a subfolder.
+async function packaged(root: string) {
+  return (await has(root, ["pnpm-workspace.yaml"])) || (await appDirs(workspace, root, "package.json")).length > 0;
+}
+
+// Whether the folder is this plugin's: a JavaScript project, a folder where a file of its languages was opened, or
+// "on". Elsewhere its commands only say why, and its keys go to the plugins the folder is for (handoff.mjs).
+async function takes(root: string) {
+  const mode = await activeMode(root);
+  if (mode !== "automatic") return mode === "on";
+  const open = openedLanguages(root);
+  return SERVER_LANGUAGES.concat("gherkin").some((l) => open.has(l)) || (await packaged(root));
+}
+// Whether the command what is not for this folder, after saying why.
+async function refused(root: string, what: string) {
+  if (await off(root, what)) return true;
+  if (await takes(root)) return false;
+  await window.notify(what + " needs a JavaScript or TypeScript project: a package.json, or a file of these opened.");
+  return true;
+}
+
 // The storage folder, where the language servers write items.json: {root, dir}, or null after saying why there is none.
 async function storageDir(what: string): Promise<Place | null> {
   const root = await workspace.root();
@@ -47,8 +79,12 @@ async function storageDir(what: string): Promise<Place | null> {
     await window.notify(what + " needs a storagePath relative to the project in SSH folders.");
     return null;
   }
-  if (await off(root, what)) return null;
-  return { root, dir: storagePath.startsWith("/") ? storagePath : root + "/" + storagePath };
+  // A machine that does not answer is told as such later, not as a folder that is not this plugin's.
+  if ((await reachable({ root, dir: "", app: "" })) && (await refused(root, what))) return null;
+  const found = await appOf(root);
+  const app = found ? found + "/" : "";
+  const base = found ? root + "/" + found : root;
+  return { root: base, app, dir: storagePath.startsWith("/") ? storagePath : base + "/" + storagePath };
 }
 
 // ---- The folder's machine ----
@@ -210,7 +246,22 @@ async function loadItems(at: Place): Promise<any[] | null> {
 }
 
 // Rebuild Index: the language servers build their index again now.
-async function rebuildIndex() {
+async function rebuildIndex(arg?: string) {
+  const root = await workspace.root();
+  const mine = !!root && (await takes(root));
+  if (arg === HANDED) {
+    if (!mine) return false;
+    await rebuild();
+    return true;
+  }
+  // Both rebuild in a folder that is both's (a PHP project with JavaScript).
+  const other = root && (await appDirs(workspace, root, "composer.json")).length > 0
+    ? handOff(commands, PREFIX, ["tabhan-oro.rebuildIndex", "tabhan-symfony.rebuildIndex"]) : Promise.resolve(false);
+  if (!mine && (await other)) return true;
+  await Promise.all([rebuild(), other]);
+  return true;
+}
+async function rebuild() {
   const at = await storageDir("Rebuild Index");
   if (!at) return;
   try {
@@ -241,9 +292,19 @@ async function goToDefinition() {
   const picked = pickLarge(window, shown, { placeholder: "Go to " + (type.kind ? type.label.toLowerCase() : "a definition") + " by name" });
   console.log("Go to Project Definition: " + shown.length + " items; " + t.text());
   const it = await picked;
-  if (it && it.file) await workspace.open(it.file, { line: it.line + 1 });
+  if (it && it.file) await workspace.open((it.file.startsWith("/") ? "" : at.app) + it.file, { line: it.line + 1 });
 }
-commands.register(PREFIX + ".goToDefinition", goToDefinition);
+// The key's command: a PHP project that the Oro plugin takes gets its search; goToJsDefinition is always this one's.
+commands.register(PREFIX + ".goToDefinition", async (arg?: string) => {
+  const root = await workspace.root();
+  if (arg === HANDED) {
+    if (!root || !(await takes(root))) return false;
+  } else if (root && ((await appDirs(workspace, root, "composer.json")).length > 0 || !(await takes(root)))
+    && (await handOff(commands, PREFIX, ["tabhan-oro.goToOroSymbol"]))) return true;
+  await goToDefinition();
+  return true;
+});
+commands.register(PREFIX + ".goToJsDefinition", goToDefinition);
 
 // ---- The programs the plugin needs on the folder's machine ----
 
@@ -335,7 +396,7 @@ async function check(ask: boolean, language: string) {
 }
 commands.register(PREFIX + ".installServers", async () => {
   const root = await workspace.root();
-  if (root && (await off(root, "Install Missing Language Servers"))) return;
+  if (root && (await refused(root, "Install Missing Language Servers"))) return;
   await checkPrograms(true);
 });
 
@@ -353,7 +414,7 @@ const projects = new Map<string, Promise<boolean>>();
 function jsProject(root: string): Promise<boolean> {
   let c = projects.get(root);
   if (!c) {
-    c = has(root, ["package.json", "pnpm-workspace.yaml", "composer.json"]);
+    c = appOf(root).then((app) => app !== null);
     projects.set(root, c);
   }
   return c;
@@ -371,7 +432,7 @@ async function folderOpened() {
   for (const l of open) openedLanguages(root).add(l);
   const mode = await activeMode(root);
   if (mode === "off") return;
-  if (mode === "on" || (await has(root, ["package.json", "pnpm-workspace.yaml"]))) checkPrograms();
+  if (mode === "on" || (await packaged(root))) checkPrograms();
   else if (open.some((l) => SERVER_LANGUAGES.includes(l)) && (await jsProject(root))) checkPrograms();
 }
 setTimeout(folderOpened, 2000);

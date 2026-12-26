@@ -49,6 +49,12 @@ tabhan-oro 0.2.0 on, the versions that no longer serve JavaScript (they write `j
 versions of those two also list `javascript`, and since plugins are ordered by name, tabhan-oro or tabhan-symfony
 would take JavaScript from this plugin.
 
+## Keys shared with the Oro and Symfony plugins
+
+Mayoi gives a key that several plugins bind to one of them, so each command hands itself to the plugin the open folder
+is for: in an Oro or Symfony project **Ctrl+;** / **⌘;** opens the Oro plugin's search, elsewhere this one's.
+**Ctrl+Alt+;** / **⌘⌥;** always opens this plugin's. **Rebuild Index** rebuilds in every plugin the folder is for.
+
 ## Turning it on or off for a folder
 
 By default (`automatic`) the plugin decides by itself and needs no file: it starts for a folder with a `package.json`,
@@ -59,7 +65,7 @@ in its `.mayoi/settings.json` (`"on"` or `"off"`):
 { "plugins": { "tabhan-typescript": { "active": "off" } } }
 ```
 
-Off means no language server, nothing asked or stored, and the commands say why. The commands follow a change at once;
+A command that is not for the folder only says why. A project may be in a subfolder (two deep at most). Off means no language server, nothing asked or stored, and the commands say why. The commands follow a change at once;
 restart the language servers (**Plugins → Show Language Servers**) or reopen the folder for them to follow it. The
 plugin reads this file itself, in SSH folders too.
 

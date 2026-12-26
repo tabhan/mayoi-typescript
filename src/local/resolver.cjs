@@ -101,6 +101,30 @@ function idle() {
   });
 }
 
+// The folder of the project below root: root itself when it has one of these files, else the first subfolder, two
+// deep at most, with a package.json or composer.json ("" for root and for none). Packages are not looked into.
+function appFolder(root) {
+  const has = (dir, names) => names.some((n) => fs.existsSync(path.join(root, dir, n)));
+  if (has("", ["package.json", "pnpm-workspace.yaml", "composer.json"])) return "";
+  let level = [""];
+  for (let depth = 1; depth <= 2; depth++) {
+    const next = [];
+    for (const dir of level) {
+      let entries = [];
+      try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch (e) { /* unreadable */ }
+      for (const e of entries) {
+        if (e.isDirectory() && !e.name.startsWith(".") && !["node_modules", "vendor", "var", "public"].includes(e.name)) {
+          next.push(dir ? dir + "/" + e.name : e.name);
+        }
+      }
+    }
+    level = next.sort();
+    const found = level.find((dir) => has(dir, ["package.json", "composer.json"]));
+    if (found) return found;
+  }
+  return "";
+}
+
 function resolveServer(input, env, mode) {
   const root = input.root || process.cwd(); // index: the plugin runs it in the folder
   const settings = Object.assign({}, input.settings || {});
@@ -108,13 +132,14 @@ function resolveServer(input, env, mode) {
   if (folderMode(root, settings) === "off") {
     return { command: process.execPath, args: ["-e", mode === "index" ? "" : "(" + idle + ")()"] };
   }
+  const folder = path.join(root, appFolder(root));
   settings.storagePath = opt("storagePath", ".mayoi/" + PLUGIN_NAME);
-  const storage = path.resolve(root, settings.storagePath);
+  const storage = path.resolve(folder, settings.storagePath);
   fs.mkdirSync(storage, { recursive: true });
   const file = serverFile(storage);
   // A small young generation: the index is read once and kept; the server collects once what reading left (gc).
-  const args = ["--max-semi-space-size=4", "--expose-gc", file, mode, root];
-  if (opt("autoExcludeCache", true)) addCacheExclude(root, storage);
+  const args = ["--max-semi-space-size=4", "--expose-gc", file, mode, folder];
+  if (opt("autoExcludeCache", true)) addCacheExclude(folder, storage);
   const launch = { command: process.execPath, args, env: { TABHAN_PLUGIN: PLUGIN_NAME } };
   if (opt("diagnostics", true) === false) launch.env.TABHAN_TS_DIAGNOSTICS = "0";
   if (mode === "typescript") upstream(launch, opt, env);
