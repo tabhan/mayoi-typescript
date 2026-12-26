@@ -1,0 +1,5 @@
+{
+  "compilerOptions": { "module": "nodenext", "target": "es2022", "types": ["node"], "checkJs": false },
+  "include": ["src", "scripts", "test"],
+  "exclude": ["node_modules", "test/fixtures"]
+}
