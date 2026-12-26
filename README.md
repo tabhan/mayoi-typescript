@@ -257,7 +257,8 @@ server running, the command builds the index itself and says so in the plugin lo
 
 - **Read from files only.** Names built at runtime (a computed event name, a workflow id taken from a variable that
   is not a constant in the source) are not found. A constant is followed through imports (a
-  file, a workspace package, a renamed or namespace import); other imports are not.
+  file, a `#name` of package.json `imports`, a workspace package, a renamed or namespace import); other imports are
+  not.
 - **Hooks are matched by the variable name** of the workflow (`createBrandWorkflow.hooks.x`); a workflow imported
   under another name is matched by the hook name alone.
 - **Packages in `node_modules` other than `@medusajs/*`** (Medusa plugins, `.medusa/server` builds) are not indexed.

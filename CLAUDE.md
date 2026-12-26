@@ -117,7 +117,7 @@ definition is the zone list of `@medusajs/admin-shared`), completion.
   with `Medusa: `. Open project files only, 300 ms after the index changed. Setting `diagnostics` is handed to the
   server as `TABHAN_TS_DIAGNOSTICS=0` by the resolver. Guards against noise are listed in README Warnings; the
   event check skips framework-shaped names and, in a framework namespace, warns only on a near miss (edit distance 2).
-- **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path or
+- **Imports** (`lookupConst`): a constant is the file's own, else the one its import leads to (relative path, `#name` of package.json `imports`, or
   workspace package name, searching the target file or, for a barrel/package, the folder), else the first of that
   name (as before, except that a bare lower-case `resolve(name)` needs an own or imported constant).
 - Several servers (one per language) share the storage folder: the lease file `writer` picks the one that writes

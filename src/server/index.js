@@ -7,6 +7,7 @@ const path = require("path");
 const { each, pacer, readStat, readText } = require("./files");
 const { extract } = require("./extract");
 const bdd = require("./bdd");
+const { subpathImport } = require("./js");
 
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 const FEATURE = /\.feature$/;
@@ -447,8 +448,10 @@ function resolve(index) {
     const imp = f && f.imports[local];
     let t = null;
     if (imp) {
-      if (imp.spec.startsWith(".")) {
-        const base = path.resolve(path.dirname(file), imp.spec);
+      // A relative path, or a "#name" of the package's own "imports".
+      const base = imp.spec.startsWith(".") ? path.resolve(path.dirname(file), imp.spec)
+        : imp.spec.startsWith("#") ? subpathImport(imp.spec, file) : null;
+      if (base) {
         const stem = base.replace(/\.[cm]?[jt]sx?$/, "");
         const hit = [base].concat(EXTS.map((e) => stem + e), EXTS.map((e) => path.join(base, "index" + e))).find((c) => index.facts.has(c));
         t = { name: imp.name, file: hit || null, dir: hit && path.basename(hit).startsWith("index.") ? path.dirname(hit) : hit ? null : base };

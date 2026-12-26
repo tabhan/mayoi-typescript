@@ -171,14 +171,47 @@ function entry(dir) {
   return null;
 }
 
+// The path a "#name" stands for by the "imports" of the nearest package.json above the file from, or null
+// (whether it exists is not checked). An exact key wins, else the "*" key with the longest prefix; of a
+// conditions object or a list, the first "./" target.
+function subpathImport(name, from) {
+  for (let d = path.dirname(from); ; d = path.dirname(d)) {
+    const text = readText(path.join(d, "package.json"));
+    if (text !== null) {
+      let map;
+      try { map = JSON.parse(text).imports || {}; } catch (e) { return null; }
+      let key = Object.prototype.hasOwnProperty.call(map, name) ? name : null, star = "";
+      if (key === null) {
+        for (const k of Object.keys(map)) {
+          const [pre, post, more] = k.split("*");
+          if (post === undefined || more !== undefined || (key !== null && k.indexOf("*") <= key.indexOf("*"))) continue;
+          if (name.length >= k.length && name.startsWith(pre) && name.endsWith(post)) { key = k; star = name.slice(pre.length, name.length - post.length); }
+        }
+      }
+      const target = key === null ? null : local(map[key]);
+      return target && path.join(d, target.split("*").join(star));
+    }
+    if (path.dirname(d) === d) return null;
+  }
+}
+function local(value) {
+  if (typeof value === "string") return value.startsWith("./") ? value : null;
+  for (const v of Object.values(value || {})) { const t = local(v); if (t) return t; }
+  return null;
+}
+
 // The file of a module name imported by the file from, or null: a relative
-// path, else node_modules from the file's folder up to the project root.
+// path, a "#name" of the package's "imports", else node_modules from the file's folder up to the project root.
 // Loader prefixes (text!x) and queries (x?raw) are dropped.
 function resolve(root, name, from) {
-  name = name.replace(/^(?:[\w-]+!)+/, "").replace(/[?#].*$/, "");
+  name = name.replace(/^(?:[\w-]+!)+/, "").replace(/(?!^)[?#].*$/, "");
   if (!name || !from || name.startsWith("/")) return null;
   if (/^\.\.?(\/|$)/.test(name)) {
     return load(path.resolve(path.dirname(from), name));
+  }
+  if (name.startsWith("#")) {
+    const target = subpathImport(name, from);
+    return target && load(target);
   }
   for (let d = path.dirname(from); ; d = path.dirname(d)) {
     const f = load(path.join(d, "node_modules", name));
@@ -187,4 +220,4 @@ function resolve(root, name, from) {
   }
 }
 
-module.exports = { isModuleName, resolve, imports, importAt, exported, load, isFile, pick };
+module.exports = { isModuleName, resolve, subpathImport, imports, importAt, exported, load, isFile, pick };
