@@ -69,10 +69,45 @@ function upstream(launch, opt, env) {
   if (tsserver) launch.initializationOptions = { tsserver: { path: tsserver } };
 }
 
+// The setting "active" for the folder: "automatic", "on" or "off"; the folder's .mayoi/settings.json goes first
+// (Mayoi takes no plugin setting from it, and reads no settings of an SSH folder).
+function folderMode(root, settings) {
+  let value = settings.active;
+  try {
+    const set = JSON.parse(fs.readFileSync(path.join(root, ".mayoi", "settings.json"), "utf8")).plugins[PLUGIN_NAME].active;
+    if (set) value = set;
+  } catch (e) { /* the folder chooses nothing */ }
+  return value === "on" || value === "off" ? value : "automatic";
+}
+
+// A language server that knows nothing, where the plugin is off: Mayoi starts a server for every file of its
+// language, and reports one that does not start.
+function idle() {
+  let buffer = Buffer.alloc(0);
+  process.stdin.on("data", (data) => {
+    buffer = Buffer.concat([buffer, data]);
+    for (;;) {
+      const head = buffer.indexOf("\r\n\r\n");
+      if (head < 0) return;
+      const end = head + 4 + Number(/Content-Length: *([0-9]+)/i.exec(buffer.subarray(0, head).toString())[1]);
+      if (buffer.length < end) return;
+      const message = JSON.parse(buffer.subarray(head + 4, end).toString());
+      buffer = buffer.subarray(end);
+      if (message.method === "exit") process.exit(0);
+      if (message.id === undefined || !message.method) continue;
+      const body = JSON.stringify({ jsonrpc: "2.0", id: message.id, result: message.method === "initialize" ? { capabilities: {} } : null });
+      process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\r\n\r\n" + body);
+    }
+  });
+}
+
 function resolveServer(input, env, mode) {
   const root = input.root || process.cwd(); // index: the plugin runs it in the folder
   const settings = Object.assign({}, input.settings || {});
   const opt = (k, d) => (settings[k] === undefined || settings[k] === null || settings[k] === "" ? d : settings[k]);
+  if (folderMode(root, settings) === "off") {
+    return { command: process.execPath, args: ["-e", mode === "index" ? "" : "(" + idle + ")()"] };
+  }
   settings.storagePath = opt("storagePath", ".mayoi/" + PLUGIN_NAME);
   const storage = path.resolve(root, settings.storagePath);
   fs.mkdirSync(storage, { recursive: true });

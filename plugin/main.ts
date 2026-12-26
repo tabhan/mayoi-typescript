@@ -1,6 +1,7 @@
 // tabhan-typescript: Go to Project Definition, Rebuild Index and the install prompt for typescript-language-server. The
 // language server itself is in src/server (see scripts/build.mjs). Ids use PREFIX (./id.mjs).
 import { commands, events, process, settings, storage, window, workspace } from "mayoi";
+import { chosen } from "./active.mjs";
 import { PREFIX } from "./id.mjs";
 import { LAUNCHER, RESOLVER, resolverArgs } from "./launch.mjs";
 import { createRunner } from "./node.mjs";
@@ -20,6 +21,20 @@ const SERVER_LANGUAGES = ["typescript", "javascript", "react"];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => String(e instanceof Error ? e.message : e);
 
+// The setting "active" for root: the folder's .mayoi/settings.json, read on the folder's machine (Mayoi takes no
+// plugin setting from it), else the person's.
+async function activeMode(root: string): Promise<string> {
+  let text = "";
+  try { text = await workspace.readFile(root + "/.mayoi/settings.json"); } catch (e) { /* no such file */ }
+  return chosen(text, settings.get("active"), PREFIX);
+}
+// Whether root has the plugin off, after saying so: what is the command asked for.
+async function off(root: string, what: string) {
+  if ((await activeMode(root)) !== "off") return false;
+  await window.notify(what + " is off in this folder: the setting plugins." + PREFIX + ".active is \"off\".");
+  return true;
+}
+
 // The storage folder, where the language servers write items.json: {root, dir}, or null after saying why there is none.
 async function storageDir(what: string): Promise<Place | null> {
   const root = await workspace.root();
@@ -32,6 +47,7 @@ async function storageDir(what: string): Promise<Place | null> {
     await window.notify(what + " needs a storagePath relative to the project in SSH folders.");
     return null;
   }
+  if (await off(root, what)) return null;
   return { root, dir: storagePath.startsWith("/") ? storagePath : root + "/" + storagePath };
 }
 
@@ -91,7 +107,8 @@ for (const name of ["editor.open", "editor.focus"] as const) {
     const root = await workspace.root();
     if (!root || !e.language || openedLanguages(root).has(e.language)) return;
     openedLanguages(root).add(e.language);
-    if (await jsProject(root)) checkPrograms(false, e.language);
+    const mode = await activeMode(root);
+    if (mode === "on" || (mode === "automatic" && (await jsProject(root)))) checkPrograms(false, e.language);
   });
 }
 
@@ -316,34 +333,46 @@ async function check(ask: boolean, language: string) {
     checking = false;
   }
 }
-commands.register(PREFIX + ".installServers", () => checkPrograms(true));
+commands.register(PREFIX + ".installServers", async () => {
+  const root = await workspace.root();
+  if (root && (await off(root, "Install Missing Language Servers"))) return;
+  await checkPrograms(true);
+});
+
+// Whether the folder has one of names at its root.
+async function has(root: string, names: string[]) {
+  try {
+    for (const f of names) if (await workspace.stat(root + "/" + f)) return true;
+  } catch (e) { /* the machine does not answer */ }
+  return false;
+}
 
 // Whether the folder looks like a JavaScript, TypeScript or PHP (Symfony, Oro) project: a package.json, a workspace
-// file or a composer.json. Only there the plugin looks for its programs unasked.
+// file or a composer.json. Only there the plugin looks for its programs as a file of its languages opens.
 const projects = new Map<string, Promise<boolean>>();
 function jsProject(root: string): Promise<boolean> {
   let c = projects.get(root);
   if (!c) {
-    c = (async () => {
-      try {
-        for (const f of ["/package.json", "/pnpm-workspace.yaml", "/composer.json"]) if (await workspace.stat(root + f)) return true;
-        return false;
-      } catch (e) { return false; }
-    })();
+    c = has(root, ["package.json", "pnpm-workspace.yaml", "composer.json"]);
     projects.set(root, c);
   }
   return c;
 }
 
-// As the plugin starts and as the window's folder changes: looks for the programs in a project.
+// As the plugin starts and as the window's folder changes: looks for the programs in a JavaScript project. A PHP
+// project without package.json is asked nothing until a file of the plugin's languages is open.
 async function folderOpened() {
   const root = await workspace.root();
   if (!root) return;
+  let open: string[] = [];
   try {
-    for (const d of await workspace.documents()) if (d.language) openedLanguages(root).add(d.language);
+    open = (await workspace.documents()).map((d: { language?: string }) => d.language || "").filter(Boolean);
   } catch (e) { /* none open */ }
-  if (!(await jsProject(root))) return;
-  checkPrograms();
+  for (const l of open) openedLanguages(root).add(l);
+  const mode = await activeMode(root);
+  if (mode === "off") return;
+  if (mode === "on" || (await has(root, ["package.json", "pnpm-workspace.yaml"]))) checkPrograms();
+  else if (open.some((l) => SERVER_LANGUAGES.includes(l)) && (await jsProject(root))) checkPrograms();
 }
 setTimeout(folderOpened, 2000);
 events.on("workspace.changed", folderOpened);

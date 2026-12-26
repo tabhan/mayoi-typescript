@@ -35,6 +35,16 @@ Left out on purpose (README Limitations): names built at runtime, following impo
 jobs as cursor targets (search box only), the dashboard's injection point of a zone (not reliably findable: the
 definition is the zone list of `@medusajs/admin-shared`), completion.
 
+## Where it works (decided 2026-12-26)
+
+- Activation is `onLanguage:` of its four languages and `workspaceContains:package.json`, never `onStartup`. Unasked,
+  a folder is asked about missing programs when it has a `package.json` or workspace file at its root, or as a file of
+  the plugin's languages opens in a project (`composer.json` counts there: Oro JavaScript and e2e). A PHP folder with
+  neither is left alone.
+- Setting `active` (`automatic`, `on`, `off`): the folder's `.mayoi/settings.json` first, then the person's, read by
+  the plugin and the resolver themselves (Mayoi takes no plugin setting from a folder, and reads none of SSH folders).
+  Off: idle server, nothing stored or asked, commands say why. Never write that file, never ask.
+
 ## Packs added in 0.2.0 (decided 2026-12-01)
 
 - **Generic JS** (`js.js`, `jsnav.js`, targets in `cursor.js`): `stringTargetAt` (module-name strings, `routing.generate`,

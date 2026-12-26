@@ -49,6 +49,20 @@ tabhan-oro 0.2.0 on, the versions that no longer serve JavaScript (they write `j
 versions of those two also list `javascript`, and since plugins are ordered by name, tabhan-oro or tabhan-symfony
 would take JavaScript from this plugin.
 
+## Turning it on or off for a folder
+
+By default (`automatic`) the plugin decides by itself and needs no file: it starts for a folder with a `package.json`,
+for a TypeScript, JavaScript or `.feature` file, or for one of its commands. To override that for one folder, put this
+in its `.mayoi/settings.json` (`"on"` or `"off"`):
+
+```json
+{ "plugins": { "tabhan-typescript": { "active": "off" } } }
+```
+
+Off means no language server, nothing asked or stored, and the commands say why. The commands follow a change at once;
+restart the language servers (**Plugins → Show Language Servers**) or reopen the folder for them to follow it. The
+plugin reads this file itself, in SSH folders too.
+
 ## Prerequisites
 
 - **Required**, the language server for TypeScript and JavaScript files:
